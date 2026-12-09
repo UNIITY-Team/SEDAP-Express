@@ -1,6 +1,6 @@
-# SEDAP-Express ICD v1.5.5 (AI-optimized reference)
+# SEDAP-Express ICD v1.5.6 (AI-optimized reference)
 
-Source: "SEDAP-Express ICD v1.5.5.docx". Formatting is condensed for machine consumption. The KEYEXCHANGE section uses the current unified `PublicData` field. The algorithm- and phase-dependent payload semantics are defined explicitly below.
+Companion to [SEDAP-Express ICD v1.5.6](<SEDAP-Express ICD v1.5.6.docx>). Formatting is condensed for machine consumption.
 
 ## 1. Scope
 
@@ -12,7 +12,7 @@ Glossary:
 - CSV = Comma-Separated-Values
 - SEC = SEDAP-Express-Connector (part of UNIITY)
 - MockUp/TestTool = simulation of the real SEC + C2-like system (log, map, message creator)
-- SIDC = Symbol identification code (APP-6A/B / MIL-STD-2525B/C / STANAG 2019, exact 15 characters long))
+- SIDC = Symbol identification code (APP-6A/B / MIL-STD-2525B/C / STANAG 2019, exactly 15 characters)
 - ASCII = here: ISO-8859-1 table
 - BASE64 = binary-to-text encoding, 64-char alphabet
 
@@ -22,7 +22,7 @@ Glossary:
 - List values: elements separated by `#` (0x23); list fields are marked `*` in the spec.
 - Message terminator: `\n` (0x0A).
 - Mandatory fields marked `(M)` (message name always mandatory).
-- Max length of untyped/text fields: 256 bytes.
+- Default maximum length for untyped/text fields: 256 bytes, unless a field defines a different limit.
 - Messages are human-readable ASCII.
 - Fields with (binary) data possibly containing special chars (0x0A, 0x23, 0x3B, …) MUST be BASE64-encoded.
 - Unknown/invalid values must NOT be transmitted — leave field empty.
@@ -33,7 +33,7 @@ Glossary:
 
 Units/geodesy (apply to all messages):
 - SI units unless deviation noted; unit given in `[...]` per field.
-- Altitude = above sea level; 0 = exactly on ground (on land).
+- Absolute altitude is relative to mean sea level. A height of 0 above local ground applies only to a field explicitly defined as relative to ground.
 - Lat/Lon in decimal degrees; positive = N/E, negative = S/W.
 - Relative position: x-axis → east, y-axis → north, z-axis = height above the unit.
 - Speed/course relative to ground. Course/heading: 0–359.999°, 0° = geographic north, clockwise.
@@ -44,16 +44,18 @@ Units/geodesy (apply to all messages):
 ### 3.1 Authentication (MAC field)
 - If auth/encryption is required, prefer VPN instead.
 - Messages authenticated by filling the MAC header field using a shared password.
-- Password: pre-defined, or exchanged via Diffie-Hellman using KEYEXCHANGE (recommended: authenticate even KEYEXCHANGE with a pre-shared password).
-- MAC calculation: over the complete message incl. header, with an empty MAC field.
+- Use a pre-shared key or a key derived from an authenticated KEYEXCHANGE. Use the pre-shared key to authenticate Phases 0 and 1.
+- MAC calculation uses the exact ISO-8859-1 message bytes without the line terminator. Keep the separators and empty the MAC value. For a header-only message, end the MAC input at the empty MAC slot, immediately after the sixth semicolon. Choose the MAC algorithm and tag length per link.
 - A MAC may technically be truncated to 32 bits for legacy compatibility, but this is not recommended for security-sensitive use; prefer at least a 128-bit tag.
 - Use cryptographic modules validated under the applicable current requirements (FIPS 140-3 superseded FIPS 140-2). Preferred mechanisms:
   - HMAC-SHA-256 (256-bit full tag; FIPS 198-1 / RFC 2104)
   - AES-CMAC (128-bit tag; NIST SP 800-38B)
-  - AES-GMAC (128-bit tag; NIST SP 800-38D)
+  - Prefer HMAC-SHA-256 or AES-CMAC for the header MAC. GMAC requires a unique IV per key and per message; the CSV profile carries no per-message GMAC IV, so GMAC is outside this profile.
 - Recommended: a properly instantiated and seeded DRBG (NIST SP 800-90A; entropy sources are covered by SP 800-90B) and appropriate Initialization Vectors (IV). 
 - Legacy sample (32-bit CMAC; not recommended for security-sensitive use; password shown only as an example):
   `OWNUNIT;5E;0195236D151A;66A3;R;;DDA6B526;53.32;8.11;0;5.5;21;22;;;FGS Bayern`
+
+- Header-only HMAC-SHA-256 example with test key `expressexpressex`: `HEARTBEAT;43;0195236D151A;1022;U;;D46A0E29C46D4133618C8644BE0275B2EC2FD4CAB2E7C4F7F059BE20EA4669DD`.
 
 ### 3.2 Encryption
 - Optional; prefer VPN. Use appropriately validated cryptographic modules where required. Preferred:
@@ -63,26 +65,25 @@ Units/geodesy (apply to all messages):
 - Recommended: a properly instantiated and seeded DRBG (NIST SP 800-90A; entropy sources are covered by SP 800-90B).
 - Encrypted data must be BASE64-encoded; the **whole message incl. header** is encrypted.
 - AES-CTR / AES-CFB: The IV must be prepended to the ciphertext.
-- AES-GCM: The nonce must be prepended to the ciphertext, followed by the authentication tag.
-- If a password is set, EVERY message must be encrypted — no mixing plain/encrypted.
-- Sample plain message: OWNUNIT;5E;01952384BD8D;66A3;R;;;53.32;8.11;0;5.5;21;22;;;FGS Bayern;sfspclff-------
-- Sample encrypted message (AES128, CFB, Password:expressexpressex, IV (Base64): DK7jhkjTxpnKhwAq+4/E7Q==
-  DK7jhkjTxpnKhwAq+4/E7anUbGwxToyk2a9GmUiPermSWUJHVVO64vwy/UJ+z8kCVAlB/KFb7UnsVHKVoZH/acq4N9f7SJd1d7eOHJLKePZlRT/nvRmh4nvTFbfApJPFi9QaCQ==
+- AES-GCM layout: 12-byte nonce, ciphertext, then 16-byte authentication tag. With random nonces, use at most 2^32 encryptions per key in total across every sender and rotate the key before that limit.
+- Once encryption is enabled for a link, encrypt every message on that link. The Java transport uses Base64-wrapped AES-GCM for encryption and a 256-bit HMAC-SHA-256 header tag when transport MAC authentication is enabled. The pre-shared-key Phase-2 header exception is described in §6.15.
+- Sample plain message: `OWNUNIT;5E;01952384BD8D;66A3;R;;;53.32;8.11;0;5.5;21;22;;;FGS Bayern;SFSPCLFF-------`
+- Sample encrypted message (AES-128-CFB, test key `expressexpressex`, Base64 IV `DK7jhkjTxpnKhwAq+4/E7Q==`): `DK7jhkjTxpnKhwAq+4/E7anUbGwxToyk2a9GmUiPermSWUJHVVO64vwy/UJ+z8kCVAlB/KFb7UnsVHKVoZH/acq4N9f7SJd1d7eOHJLKePZlRT/nvRmh4nvTFbfApJPFi9QaCQ==`.
 
 
 ### 3.3 Compression
-- Optional. Apply BEFORE encryption (entropy!). Algorithm: deflate.
+- Optional. Apply BEFORE encryption (entropy!). Algorithm: raw DEFLATE (no zlib or gzip wrapper).
 - Only effective if message > ~140 chars (because of BASE64 overhead).
 - Compressed data must be BASE64-encoded; the **whole message incl. header** is compressed.
 - Receiver rule: if first bytes of a received message don't match a message name, test for compression.
-- Sample plain: `TEXT;53;01952381E21B;324E;S;TRUE;;;;1;NONE;"This is an alert!"`
-- Sample compressed: `C3GNCLE2NbY2MLQ0NTK2MHQ1MnSyNjYycbUOtg4JCnW1BgJDaz9/P1drpZCMzGIFIErMU0jMSS0qUVQCAA==`
+- Sample plain: `TEXT;53;01952381E21B;324E;S;TRUE;;;01;NONE;This is an alert!`
+- Sample compressed: `C3GNCLE2NbY2MLQ0NTK2MHQ1MnSyNjYycbUOtg4JCnW1trY2MLT28/dztQ7JyCxWyCxWSMxTSMxJLSpRBAA=`
 
 ## 4. Connection methods
 
 | Method | Details |
 |---|---|
-| TCP | Standard port 50000 (customizable). SEC/MockUp can be server or client. Use ONE persistent connection for all message kinds. Most simple/reliable; no free-text/data field size limits. |
+| TCP | Standard port 50000 (customizable). SEC/MockUp can be server or client. Use ONE persistent connection for all message kinds. TCP adds no datagram size limit. All message and field limits still apply. |
 | UDP | Standard port 50000 (customizable). Uni-/Broad-/Multicast; multiple messages per UDP packet allowed. Multicast: 228.2.19.80 / ff02:8:2:19:80::1. Answer HEARTBEAT via UDP unicast if possible. Strongly recommended: use header `<Number>` + `<Acknowledgement>` (packet loss). |
 | Serial | Standard 115200-8-N-1. Full-duplex preferred; half-duplex and simplex without acknowledge requests. Modes: (a) message never contains `\n` → may be sent with appended `\n\n\n\n`; (b) message contains `\n` → must be BASE64-encoded and sent with appended `\n\n\n\n`. |
 | MQTT | Plain TCP/MQTT or SSL/certificates. Publish topic: `SEDAP-X/<senderid>/<messagetype>`. |
@@ -376,15 +377,15 @@ Samples:
 ```
 COMMAND;55;0195238E25AD;5BCD;S;TRUE;;ORKA;1111;01;;24;53.32;8.11;1000;5
 COMMAND;29;0195238E35AD;E4B3;C;TRUE;;Drone1;;00;;FF;OPEN_BAY
-COMMAND;29;0195238F55AD;E4B3;C;TRUE;;Drone2;0000;03          (cancel all last commands)
+COMMAND;29;0195238F55AD;E4B3;C;TRUE;;Drone2;0000;03
 ```
 Sample 4 — complex "move to" with loitering at the end (drone computes speed/course itself from the last move's timestamp):
 ```
 COMMAND;29;0195238E25AD;E4B3;C;TRUE;;ORKA;0331;00;;24;53.5143;8.1574;50;5
 COMMAND;2A;0195238E25AD;E4B3;C;TRUE;;ORKA;0331;00;;24;53.4897;8.1908;50;5
 COMMAND;2B;0195238E25AD;E4B3;C;TRUE;;ORKA;0331;00;;24;53.4694;8.2131;50;5
-COMMAND;2C;0195238E25AD;E4B3;C;TRUE;;ORKA;0331;00;;24;53.4397;8.2262;50;5;019D25300FC0   (approx. 15 min later)
-COMMAND;2C;0195238E25AD;E4B3;C;TRUE;;ORKA;0331;01;019D75300FFF;34;CAM1;ON;3600
+COMMAND;2C;0195238E25AD;E4B3;C;TRUE;;ORKA;0331;00;;24;53.4397;8.2262;50;5;019D25300FC0
+COMMAND;2D;0195238E25AD;E4B3;C;TRUE;;ORKA;0331;01;019D75300FFF;34;CAM1;ON;3600
 COMMAND;2E;0195238E25AD;E4B3;C;TRUE;;ORKA;0331;00;;30;53.4397;8.2262;1000;200
 ```
 
@@ -484,7 +485,7 @@ HEARTBEAT
 ```
 
 ### 6.14 TIMESYNC
-Time synchronization when OS functions/NTP are unavailable. On receipt, the recipient answers with its current system time as timestamp. The original sender computes RTT = half the difference between response-receive time and send time, adds it to the transmitted timestamp, and adopts the result as new system time. Clients should re-sync themselves from time to time.
+Time synchronization when OS functions/NTP are unavailable. On receipt, the recipient answers with its current system time as timestamp. The original sender measures the round-trip duration from sending the request to receiving the response, adds half that duration to the returned timestamp, and adopts the result as new system time. Clients should re-sync themselves from time to time.
 
 ```
 TIMESYNC;<HDR>;<Timestamp>
@@ -501,13 +502,13 @@ TIMESYNC;12;;FE2A;U;;;0191C643A8AF
 
 Purpose: establish common keying material between two peers when no independent key-distribution channel is available. Supported mechanisms are finite-field Diffie-Hellman (DH), ECDH with BrainpoolP256r1, ML-KEM and FrodoKEM.
 
-**Security requirement:** unauthenticated DH, ECDH and KEM do not prevent man-in-the-middle attacks. Plausibility checks are not authentication. Authenticate the handshake transcript from Phase 0 onward with a pre-shared-key MAC or an authenticated signature/certificate mechanism. Phase 2 is a cryptographic key-confirmation exchange; a peer must not consider the exchange complete until it has verified the other peer's confirmation value.
+**Security requirement:** unauthenticated DH, ECDH and KEM do not prevent man-in-the-middle attacks. Plausibility checks are not authentication. Authenticate Phases 0 and 1 with a pre-shared-key MAC or an authenticated signature/certificate mechanism. Phase 2 is a cryptographic key-confirmation exchange; a peer must not consider the exchange complete until it has verified the other peer's confirmation value.
 
-Either peer may restart the exchange by sending a new Phase 0. On restart, both peers discard all previous ephemeral private keys, public values, salts, KEM ciphertexts and derived keys, then generate fresh ephemeral material.
+Either peer may restart the exchange by sending a new Phase 0. On restart, both peers discard all previous ephemeral private keys, public values, salts, KEM ciphertexts and derived keys, then generate fresh ephemeral material. If two Phase-0 messages cross, the sender whose ISO-8859-1 identifier sorts first by unsigned byte value keeps its initiator role and the other peer becomes the responder. Equal sender identifiers require the application to abort the exchange.
 
 #### Wire format
 
-The following field order is normative. Empty fields MUST retain their semicolon positions. There is exactly one algorithm-dependent binary field named `PublicData`; there is no separate `PublicKey` or `Encapsulation` field.
+The following field order is normative. Interior empty fields MUST retain their semicolon positions. Trailing empty fields may be omitted. There is exactly one algorithm-dependent binary field named `PublicData`; there is no separate `PublicKey` or `Encapsulation` field.
 
 ```
 KEYEXCHANGE;<HDR>;<Recipient>;<AlgorithmType>(M);<Phase>(M);
@@ -541,7 +542,9 @@ KEYEXCHANGE;<HDR>;<Recipient>;<AlgorithmType>(M);<Phase>(M);
 | ML-KEM / FrodoKEM | 1 | Encapsulation ciphertext generated by the peer that encapsulates to the Phase-0 public key. |
 | All algorithms | 2 | Empty. The key-confirmation value is carried in the header `MAC` field. |
 
-The receiver MUST interpret `PublicData` according to both `AlgorithmType` and `Phase`. It MUST NOT assume that this field always contains a public key: for KEM in Phase 1 it contains the encapsulation ciphertext. The binary representation is algorithm-specific; BASE64 is only the wire encoding.
+The receiver MUST interpret `PublicData` according to both `AlgorithmType` and `Phase`. It MUST NOT assume that this field always contains a public key: for KEM in Phase 1 it contains the encapsulation ciphertext. Encode each DH, ECDH or KEM public key as DER X.509 SubjectPublicKeyInfo. Encode the KEM Phase-1 encapsulation as the raw ciphertext bytes. Base64 encodes each binary value in the CSV field.
+
+The KEYEXCHANGE wire layout changed in 1.5.5. In 1.5.3, FrodoKEM used algorithm codes 5, 6 and 7 for 640, 976 and 1344 respectively. In 1.5.5 and 1.5.6, codes 5 and 6 designate 976 and 1344, and code 7 is reserved. Configure peers for the same protocol version before starting an exchange.
 
 #### Phase and message flow
 
@@ -558,34 +561,60 @@ For ECDH and KEM, both sides use the single 32-byte salt sent in Phase 0. For KE
 #### Shared-secret derivation
 
 1. Compute the raw shared secret `Z` using the negotiated mechanism: DH, ECDH, or KEM encapsulation/decapsulation.
-2. Derive AES key material with **HKDF-SHA-256**, using `Z` as input keying material, the agreed salt as HKDF salt, and a protocol-/algorithm-specific `info` value for domain separation.
+2. Derive AES key material with **HKDF-SHA-256**, using `Z` as input keying material, the agreed salt as HKDF salt, and an algorithm-specific `info` value for domain separation. The Java single-key helpers use UTF-8 bytes of `SEDAP-Express v1 AES session key / ` followed by the algorithm label in the table below.
 3. Output exactly 16 bytes for AES-128 or 32 bytes for AES-256, as selected by `AESKeyLength`.
 4. For bidirectional encrypted traffic, derive separate transmit and receive keys with distinct direction-specific `info` values. Do not reuse one AES-GCM key in both directions with independently starting nonce counters.
 5. Erase intermediate secret material when it is no longer needed.
+
+| Mechanism | Single-key helper label |
+|---|---|
+| DH | `DH` |
+| ECDH | `ECDH brainpoolP256r1` |
+| ML-KEM | `ML-KEM-512`, `ML-KEM-768` or `ML-KEM-1024` |
+| FrodoKEM | `frodokem976aes` or `frodokem1344aes` |
+
+For directional traffic keys, append ` / initiator to responder` or ` / responder to initiator` to the corresponding single-key label before UTF-8 encoding.
 
 **Argon2id is reserved for password-based derivation**, where the input is a human/password secret. It is not the KDF for the high-entropy DH/ECDH/KEM shared secret; use HKDF-SHA-256 for that. Password-derived keys require a unique random salt and fixed, versioned Argon2id parameters.
 
 #### Key confirmation and authentication
 
-Phase 2 is sent by both peers after they have derived the key material. Each confirmation authenticates the negotiated transcript (at minimum: protocol/version, both peer identities and roles, `AlgorithmType`, Phase-0 parameters, public values or KEM public key and encapsulation ciphertext, all salts, and `AESKeyLength`) using a dedicated confirmation key derived from the shared secret. Include a role-specific label in the MAC input to prevent reflection. The confirmation value is placed in the header `MAC` field. A Phase-2 message without a valid confirmation MAC MUST NOT complete the exchange. Use a 128-bit confirmation tag (16 bytes, represented by 32 hexadecimal characters); do not truncate KEYEXCHANGE confirmation tags to 32 bits.
+Phase 2 is sent by both peers after they have derived the key material. Each confirmation authenticates the negotiated transcript (at minimum: protocol/version, both peer identities and roles, `AlgorithmType`, Phase-0 parameters, public values or KEM public key and encapsulation ciphertext, all salts, and `AESKeyLength`) using a dedicated confirmation key derived from the shared secret. Include a role-specific label in the MAC input to prevent reflection. The confirmation value is placed in the header `MAC` field. A Phase-2 message without a valid confirmation MAC MUST NOT complete the exchange. Use a 128-bit confirmation tag (the first 16 bytes of HMAC-SHA-256, represented by 32 hexadecimal characters).
 
-When a pre-shared key is available, authenticate all handshake messages from Phase 0 onward with a MAC derived from that key. Otherwise use an authenticated signature/certificate mechanism. Plausibility checks alone do not authenticate the peer.
+Build the confirmation input from length-prefixed byte strings. Each length is an unsigned 32-bit big-endian byte count. In order, encode the ASCII string `SEDAP-Express 1.5.6 KEYEXCHANGE`, the ASCII role label `initiator` or `responder` of the confirming peer, the initiator and responder identifiers in ISO-8859-1, and the complete Phase-0 and Phase-1 messages in ISO-8859-1 as transmitted, without their line terminators. For DH, place the initiator's Phase-1 message before the responder's Phase-1 message. Each peer uses the same transcript bytes and its own role label. Derive a dedicated 32-byte confirmation key from the raw shared secret and agreed salt with HKDF-SHA-256 and UTF-8 info `SEDAP-Express 1.5.6 KEYEXCHANGE confirmation`.
+
+With a pre-shared key, authenticate Phases 0 and 1 using the PSK MAC. Phase 2 uses the dedicated confirmation tag over that authenticated transcript. A link using the Java transport MAC must carry Phase 2 over an authenticated encrypted transport so that the transport MAC does not replace the confirmation tag. Without a pre-shared key, use an authenticated signature or certificate mechanism for the initial exchange.
 
 #### Implementation notes
 
 - DH uses approved, predefined groups. The Java profile uses RFC 7919 FFDHE-2048, FFDHE-3072 and FFDHE-4096. Therefore `bitLength(p)` MUST equal `DHParameterLength`; do not describe `p` as strictly greater than 3000 bits while also allowing a 2048-bit group.
 - BrainpoolP256r1 has a fixed 256-bit curve size; DH modulus lengths do not apply to ECDH.
 - `PublicData` is represented as `byte[]` in the Java message object and encoded as BASE64 in the wire format. The Java message parser decodes BASE64; the application layer must interpret and validate the decoded bytes according to the negotiated algorithm and phase.
-- **Serialization caveat in the currently supplied Java class:** `toString()` currently omits `Recipient` and writes the enum names for `Phase`, `AESKeyLength` and `DHParameterLength` instead of their numeric wire values. The parser expects the numeric values and the field order defined above. Correct `toString()` before relying on message serialization or parser/serializer round trips.
-- The phase-2 MAC validation in the current Java constructor uses the shared `MAC_MATCHER`. Ensure that matcher enforces exactly 32 hexadecimal characters if the implementation is to enforce the 128-bit confirmation-tag requirement above.
+- The Java serializer includes the Recipient slot and decimal AlgorithmType, Phase and key-length values. It omits trailing empty fields. Receivers must accept omitted trailing empty fields and preserve empty fields inside the message.
+- The Java parser checks that a Phase-2 tag contains exactly 32 hexadecimal characters. Cryptographic confirmation and handshake state are handled by the application.
+
+#### ECDH test exchange
+
+The first two lines carry full PSK HMAC-SHA-256 tags using the test key `expressexpressex`. The two Phase-2 tags are shown after transport decoding. Use the fixed values below only as test data.
+
+```text
+KEYEXCHANGE;10;0195238E25AD;INIT;U;;A53EB63F63C47D24E03599098A6EC2CD9DD551A276C0DB9F2ECE561B36E02F57;RESP;1;0;128;;;;AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=;MFowFAYHKoZIzj0CAQYJKyQDAwIIAQEHA0IABDe25kTjf1ZBgQ+miESfkI+ASonG4JubxSmo69o590aOXyIaca8B/vh92pEcd3h9Fdh7KikuGfmI9u/Jvz86GEM=
+KEYEXCHANGE;11;0195238E25AE;RESP;U;;819042E5839E97BD3553AE34BA566260C7AE2EF7A1403C2437DA926339271678;INIT;1;1;;;;;;MFowFAYHKoZIzj0CAQYJKyQDAwIIAQEHA0IABHQ2KM9PzxU+P1RfG1/3sg/C3ADimMnnMo/3KPpNOVt1JOW8jdZSxqMP9l44hIHt+aii01hf1PC2BhNjA9u+BPM=
+KEYEXCHANGE;12;0195238E25AF;INIT;U;;597A68EA46FBBB83E1667D8806D8F55C;RESP;1;2
+KEYEXCHANGE;13;0195238E25B0;RESP;U;;09F7C01B54F71CE0F39AC57B5AE8584F;INIT;1;2
+```
+
+Raw ECDH shared secret for this test: `0F9BB3422D8A1C87644ABF15279D2D689443A0717E5173E8E0CFA73DCBCA8D38`.
+
+On an ordered existing link, pause application traffic and protect the rekey exchange with the current transport keys. Install the new directional keys after local Phase 2 has been sent and peer Phase 2 has been verified. Links that can lose or reorder messages need an application-level transition protocol before resuming traffic.
 
 ## 7. REST-API (JSON)
 
-Single endpoint: `http://<ip>:<port>/SEDAPEXPRESS`
-- GET: client retrieves messages. POST: client sends messages. Updates of existing messages (e.g. contacts): POST or PUT.
+Single endpoint: `http://<ip>:<port>/SEDAPEXPRESS` (or HTTPS when served through TLS).
+- GET: client retrieves messages. POST and PUT: client submits messages, including updates. A malformed message envelope is rejected with HTTP 400.
 - Different message types may be mixed in one request. JSON contains just a list of SEDAP-Express messages in their original (JSON-compatible) format — same message classes usable for parsing and generating.
 
-Schema:
+See the [OpenAPI definition](Schemes/SEDAP-Express-REST-API-v1.5.6.openapi.yaml) and [JSON Schema](Schemes/SEDAP-Express-REST-API-v1.5.6.schema.json). The message envelope is:
 ```json
 { "messages": [ { "message": "" } ] }
 ```
@@ -600,29 +629,19 @@ Sample GET answer:
 ```
 HTTP/1.1 200 OK
 Content-Type: application/json
-Content-Length: 368
+Content-Length: 365
 
-{
-   "messages":[
-      {"message":"CONTACT;60;0191C643A8AF;66A3;S;TRUE;102;TRUE;53.32;8.11"},
-      {"message":"METEO;AC;0191C643A8AF;74BE;U;;15.4;15.5;;;10.2;72;20.3;;55;1005;25;;;2500;33"},
-      {"message":"TEXT;D6;0191C643A8AF;324E;S;;3;This is a chat message!;E4F1"},
-      {"message":"GRAPHIC;79;0191C643A8AF;910E;U;;8;1;FF8000;Area A;10000;53.43;9.45"}
-   ]
-}
+{"messages":[{"message":"CONTACT;60;0191C643A8AF;66A3;S;TRUE;;102;TRUE;53.32;8.11;0"},{"message":"METEO;6C;0191C643A8AF;74BE;U;;;15.4;15.5;;;;;10.2;72;1005;25;111;50;2500;33;RefPoint1"},{"message":"TEXT;56;0191C643A8AF;324E;S;;;E4F1;04;NONE;This is a chat message!"},{"message":"GRAPHIC;79;0191C643A8AF;910E;U;;;AreaA;;08;1;FF8000FF;;;;Area A;53.43;9.45;0;10000"}]}
 ```
 Sample POST request:
 ```
 POST /SEDAPEXPRESS HTTP/1.1
 Host: sample.host
 Accept: application/json
+Content-Type: application/json
+Content-Length: 213
 
-{
-   "messages":[
-      {"message":" OWNUNIT;5E;0191C643A8AF;66A3;R;TRUE;;42.32;-123.11;10000;50.23;297;;;33.3;-0.15;sfapmf---------"},
-      {"message":"TEXT;AE;0191C643A8AF;374E;S;;3;This is a chat message!;E4F1"}
-   ]
-}
+{"messages":[{"message":"OWNUNIT;5E;0191C643A8AF;66A3;R;TRUE;;42.32;-123.11;10000;50.23;297;;33.3;-0.15;Aircraft;SFAPMF---------"},{"message":"TEXT;6E;0191C643A8AF;374E;S;;;E4F1;04;NONE;This is a chat message!"}]}
 ```
 Sample POST answer:
 ```
