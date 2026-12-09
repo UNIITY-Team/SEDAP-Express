@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://example.com/schemas/sedap-express-rest-api-v1.5.6.schema.json",
-  "title": "SEDAP-Express REST API v1.5.6",
+  "$id": "https://example.com/schemas/sedap-express-rest-api-v1.5.7.schema.json",
+  "title": "SEDAP-Express REST API v1.5.7",
   "description": "JSON Schema for the SEDAP-Express REST API request and response envelopes. The SEDAP-Express message itself is transported as its original semicolon-separated string.",
   "oneOf": [
     {

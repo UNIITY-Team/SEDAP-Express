@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: SEDAP-Express REST API
-  version: 1.5.6
+  version: 1.5.7
   description: |
     REST interface for exchanging SEDAP-Express messages.
 

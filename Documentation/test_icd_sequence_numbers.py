@@ -9,7 +9,7 @@ import zlib
 class ICDSequenceNumbersTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.text = Path(__file__).with_name('SEDAP-Express-ICD-for-AI-v1.5.6.md').read_text(encoding='utf-8')
+        cls.text = Path(__file__).with_name('SEDAP-Express-ICD-for-AI-v1.5.7.md').read_text(encoding='utf-8')
 
     def test_literal_message_examples_use_two_digit_7bit_numbers(self):
         numbers = re.findall(r'\b(?:OWNUNIT|CONTACT|POINT|EMISSION|METEO|TEXT|GRAPHIC|COMMAND|STATUS|ACKNOWLEDGE|RESEND|GENERIC|HEARTBEAT|TIMESYNC|KEYEXCHANGE);([0-9A-F]+);', self.text)

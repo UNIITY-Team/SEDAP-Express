@@ -13,7 +13,7 @@ import re
 class ICDExamplesTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.text = Path(__file__).with_name('SEDAP-Express-ICD-for-AI-v1.5.6.md').read_text(encoding='utf-8')
+        cls.text = Path(__file__).with_name('SEDAP-Express-ICD-for-AI-v1.5.7.md').read_text(encoding='utf-8')
 
     def sample_after(self, label):
         return self.text.split(label, 1)[1].split('```', 2)[1].strip()

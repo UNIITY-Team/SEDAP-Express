@@ -1,6 +1,6 @@
-# SEDAP-Express ICD v1.5.6 (AI-optimized reference)
+# SEDAP-Express ICD v1.5.7 (AI-optimized reference)
 
-Companion to [SEDAP-Express ICD v1.5.6](<SEDAP-Express ICD v1.5.6.docx>). Formatting is condensed for machine consumption.
+Companion to [SEDAP-Express ICD v1.5.7](<SEDAP-Express ICD v1.5.7.docx>). Formatting is condensed for machine consumption.
 
 ## 1. Scope
 
@@ -544,7 +544,7 @@ KEYEXCHANGE;<HDR>;<Recipient>;<AlgorithmType>(M);<Phase>(M);
 
 The receiver MUST interpret `PublicData` according to both `AlgorithmType` and `Phase`. It MUST NOT assume that this field always contains a public key: for KEM in Phase 1 it contains the encapsulation ciphertext. Encode each DH, ECDH or KEM public key as DER X.509 SubjectPublicKeyInfo. Encode the KEM Phase-1 encapsulation as the raw ciphertext bytes. Base64 encodes each binary value in the CSV field.
 
-The KEYEXCHANGE wire layout changed in 1.5.5. In 1.5.3, FrodoKEM used algorithm codes 5, 6 and 7 for 640, 976 and 1344 respectively. In 1.5.5 and 1.5.6, codes 5 and 6 designate 976 and 1344, and code 7 is reserved. Configure peers for the same protocol version before starting an exchange.
+The KEYEXCHANGE wire layout changed in 1.5.5. In 1.5.3, FrodoKEM used algorithm codes 5, 6 and 7 for 640, 976 and 1344 respectively. From 1.5.5 onward, codes 5 and 6 designate 976 and 1344, and code 7 is reserved. Configure peers for the same protocol version before starting an exchange.
 
 #### Phase and message flow
 
@@ -593,6 +593,8 @@ With a pre-shared key, authenticate Phases 0 and 1 using the PSK MAC. Phase 2 us
 - The Java serializer includes the Recipient slot and decimal AlgorithmType, Phase and key-length values. It omits trailing empty fields. Receivers must accept omitted trailing empty fields and preserve empty fields inside the message.
 - The Java parser checks that a Phase-2 tag contains exactly 32 hexadecimal characters. Cryptographic confirmation and handshake state are handled by the application.
 
+The version in the confirmation labels identifies the wire profile shared by releases 1.5.6 and 1.5.7.
+
 #### ECDH test exchange
 
 The first two lines carry full PSK HMAC-SHA-256 tags using the test key `expressexpressex`. The two Phase-2 tags are shown after transport decoding. Use the fixed values below only as test data.
@@ -614,7 +616,7 @@ Single endpoint: `http://<ip>:<port>/SEDAPEXPRESS` (or HTTPS when served through
 - GET: client retrieves messages. POST and PUT: client submits messages, including updates. A malformed message envelope is rejected with HTTP 400.
 - Different message types may be mixed in one request. JSON contains just a list of SEDAP-Express messages in their original (JSON-compatible) format — same message classes usable for parsing and generating.
 
-See the [OpenAPI definition](Schemes/SEDAP-Express-REST-API-v1.5.6.openapi.yaml) and [JSON Schema](Schemes/SEDAP-Express-REST-API-v1.5.6.schema.json). The message envelope is:
+See the [OpenAPI definition](Schemes/SEDAP-Express-REST-API-v1.5.7.openapi.yaml) and [JSON Schema](Schemes/SEDAP-Express-REST-API-v1.5.7.schema.json). The message envelope is:
 ```json
 { "messages": [ { "message": "" } ] }
 ```
