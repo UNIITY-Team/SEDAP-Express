@@ -55,17 +55,17 @@ module sedapexpress {
 
 	requires transitive jssc;
 
-	requires transitive com.sun.jna;
-	requires transitive com.sun.jna.platform;
+	requires static transitive com.sun.jna;
+	requires static transitive com.sun.jna.platform;
 
 	requires transitive com.google.gson;
 
 	requires transitive com.google.protobuf;
 	requires transitive com.google.protobuf.util;
 
-	requires transitive javafx.base;
-	requires transitive javafx.fxml;
-	requires transitive javafx.controls;
+	requires static transitive javafx.base;
+	requires static transitive javafx.fxml;
+	requires static transitive javafx.controls;
 	requires transitive jdk.httpserver;
 	requires transitive java.net.http;
 	requires java.compiler;

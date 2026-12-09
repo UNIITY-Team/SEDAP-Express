@@ -26,7 +26,8 @@
 package de.bundeswehr.uniity.sedapexpress.network;
 
 import java.io.IOException;
-import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.net.InetSocketAddress;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -35,6 +36,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonParser;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
@@ -62,13 +64,13 @@ public class SEDAPExpressRESTServer extends SEDAPExpressCommunicator implements 
 
 	private final int port;
 
-	private boolean status = true;
+	private volatile boolean status;
 
 	private final Gson gson = new Gson();
 
-	private ThreadPoolExecutor threadPoolExecutor = (ThreadPoolExecutor) Executors.newFixedThreadPool(10);
+	private ThreadPoolExecutor threadPoolExecutor;
 
-	private static final LinkedBlockingQueue<SEDAPExpressMessage> messageBuffer = new LinkedBlockingQueue<>();
+	private final LinkedBlockingQueue<String> messageBuffer = new LinkedBlockingQueue<>();
 
 	/**
 	 * Instantiate a new SEDAP-Express REST server
@@ -87,7 +89,10 @@ public class SEDAPExpressRESTServer extends SEDAPExpressCommunicator implements 
 	 * 
 	 * @return {@code true} if the condition is satisfied; otherwise {@code false}.
 	 */
-	public boolean connect() {
+	public synchronized boolean connect() {
+		if (this.status) {
+			return true;
+		}
 
 		SEDAPExpressRESTServer.logger.logp(Level.INFO, "SEDAPExpressRESTServer", "run()", "Starting REST server");
 		logInput("Starting REST server");
@@ -95,9 +100,11 @@ public class SEDAPExpressRESTServer extends SEDAPExpressCommunicator implements 
 		try {
 
 			this.server = HttpServer.create(new InetSocketAddress(this.port), 64);
+			this.threadPoolExecutor = (ThreadPoolExecutor) Executors.newFixedThreadPool(10);
 			this.server.setExecutor(this.threadPoolExecutor);
-			this.server.createContext("/", this);
+			this.server.createContext("/SEDAPEXPRESS", this);
 			this.server.start();
+			this.status = true;
 
 			SEDAPExpressRESTServer.logger.logp(Level.INFO, "SEDAPExpressRESTServer", "run()", "REST server listening on port: " + this.port);
 			logInput("REST server listening on port: " + this.port);
@@ -123,71 +130,74 @@ public class SEDAPExpressRESTServer extends SEDAPExpressCommunicator implements 
 	@Override
 	public void handle(HttpExchange exchange) throws IOException {
 
-		if ("GET".equals(exchange.getRequestMethod())) {
-
-			try {
-
-				SEDAPExpressJSONMessage jsonMessage = new SEDAPExpressJSONMessage();
-
-				while (!SEDAPExpressRESTServer.messageBuffer.isEmpty()) {
-					jsonMessage.getMessages().add(new Message(SEDAPExpressRESTServer.messageBuffer.take().toString()));
-
-				}
-
-				handleResponse(exchange, "", this.gson.toJson(jsonMessage), 200);
-
-				logInput("REST server sent " + jsonMessage.getMessages().size() + " messages successfully to the client!");
-
-			} catch (final Exception e) {
-
-				lastException = e;
+		try (exchange) {
+			if (!"/SEDAPEXPRESS".equals(exchange.getRequestURI().getPath())) {
+				handleResponse(exchange, "{\"success\":\"false\"}", 404);
+				return;
 			}
-
-		} else if ("POST".equals(exchange.getRequestMethod())) {
-
-			try {
-				String postBodyStr = new String(exchange.getRequestBody().readAllBytes());
-
-				SEDAPExpressJSONMessage jsonMessage = this.gson.fromJson(postBodyStr, SEDAPExpressJSONMessage.class);
-
-				logInput("REST server received " + jsonMessage.getMessages().size() + " messages from the client!");
-
-				jsonMessage.getMessages().forEach(message -> distributeReceivedSEDAPExpressMessage(SEDAPExpressMessage.deserialize(message.getMessage())));
-
-				exchange.getResponseHeaders().set("Content-Type", "application/json;charset=UTF-8");
-				handleResponse(exchange, postBodyStr, "{\"success\":\"true\"}", 200);
-			} catch (Exception e) {
-
-				lastException = e;
-				handleResponse(exchange, "", "{\"success\":\"false\"}", 400);
+			switch (exchange.getRequestMethod()) {
+			case "GET" -> {
+				var messages = new ArrayList<String>();
+				this.messageBuffer.drainTo(messages);
+				SEDAPExpressJSONMessage jsonMessage = new SEDAPExpressJSONMessage();
+				messages.forEach(wire -> jsonMessage.getMessages().add(new Message(wire)));
+				handleResponse(exchange, this.gson.toJson(jsonMessage), 200);
+			}
+			case "POST", "PUT" -> {
+				final ArrayList<SEDAPExpressMessage> messages = new ArrayList<>();
+				try {
+					String requestBody = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+					var envelope = JsonParser.parseString(requestBody).getAsJsonObject();
+					if (!envelope.has("messages") || !envelope.get("messages").isJsonArray()) {
+						throw new IllegalArgumentException("Expected a messages array");
+					}
+					for (var value : envelope.getAsJsonArray("messages")) {
+						var entry = value.getAsJsonObject().get("message");
+						SEDAPExpressMessage parsed = entry != null && entry.isJsonPrimitive() && entry.getAsJsonPrimitive().isString()
+								? decodeWireMessage(entry.getAsString()) : null;
+						if (parsed == null || !hasValidHeader(parsed.getReceivedWireText())) {
+							throw new IllegalArgumentException("Invalid SEDAP-Express message");
+						}
+						messages.add(parsed);
+					}
+				} catch (RuntimeException e) {
+					this.lastException = e;
+					handleResponse(exchange, "{\"success\":\"false\"}", 400);
+					return;
+				}
+				messages.forEach(this::distributeReceivedSEDAPExpressMessage);
+				handleResponse(exchange, "{\"success\":\"true\"}", 200);
+			}
+			default -> {
+				exchange.getResponseHeaders().set("Allow", "GET, POST, PUT");
+				handleResponse(exchange, "{\"success\":\"false\"}", 405);
+			}
 			}
 		}
-
 	}
 
-	private void handleResponse(HttpExchange httpExchange, String requestParamValue, String responseString, int responseCode) throws IOException {
+	private static boolean hasValidHeader(String wire) {
+		String[] fields = wire.split(";", 8);
+		return (fields.length <= 1 || fields[1].isEmpty() || SEDAPExpressMessage.NUMBER_MATCHER.matcher(fields[1]).matches())
+				&& (fields.length <= 6 || fields[6].isEmpty() || SEDAPExpressMessage.MAC_MATCHER.matcher(fields[6]).matches());
+	}
 
-		OutputStream outputStream = httpExchange.getResponseBody();
-
-		// this line is a must
-		httpExchange.sendResponseHeaders(responseCode, responseString.length());
-
-		outputStream.write(responseString.getBytes());
-
-		outputStream.flush();
-
-		outputStream.close();
-
+	private void handleResponse(HttpExchange exchange, String response, int statusCode) throws IOException {
+		byte[] body = response.getBytes(StandardCharsets.UTF_8);
+		exchange.getResponseHeaders().set("Content-Type", "application/json;charset=UTF-8");
+		exchange.sendResponseHeaders(statusCode, body.length);
+		exchange.getResponseBody().write(body);
 	}
 
 	/**
 	 * Sends the supplied message through the configured transport.
 	 * 
 	 * @param message value for message
-	 * @return {@code true} if the condition is satisfied; otherwise {@code false}.
+	 * @return whether the message was queued for an active server
+	 * @throws IOException if message protection fails
 	 */
 	@Override
-	public boolean sendSEDAPExpressMessage(SEDAPExpressMessage message) {
+	public boolean sendSEDAPExpressMessage(SEDAPExpressMessage message) throws IOException {
 
 		if (!this.status) {
 
@@ -198,7 +208,7 @@ public class SEDAPExpressRESTServer extends SEDAPExpressCommunicator implements 
 			return false;
 		}
 
-		SEDAPExpressRESTServer.messageBuffer.add(message);
+		this.messageBuffer.add(protectWireMessage(message.toString()));
 
 		return true;
 	}
@@ -207,11 +217,13 @@ public class SEDAPExpressRESTServer extends SEDAPExpressCommunicator implements 
 	 * Stops the communication resource and releases its active connection.
 	 */
 	@Override
-	public void stopCommunicator() {
-
+	public synchronized void stopCommunicator() {
 		this.status = false;
-
-		this.server.stop(5000);
+		if (this.server != null) {
+			this.server.stop(0);
+			this.threadPoolExecutor.shutdownNow();
+			this.server = null;
+		}
 
 		SEDAPExpressRESTServer.logger.logp(Level.INFO, "SEDAPExpressRESTServer", "stopCommunicator()", "REST server stopped");
 		logInput("REST server stopped");

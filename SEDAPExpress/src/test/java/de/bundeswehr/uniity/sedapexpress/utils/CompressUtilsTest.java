@@ -28,7 +28,6 @@ package de.bundeswehr.uniity.sedapexpress.utils;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.Base64;
-import java.util.zip.Deflater;
 import java.util.zip.DeflaterOutputStream;
 
 import org.junit.jupiter.api.Assertions;
@@ -67,7 +66,7 @@ public class CompressUtilsTest {
 	@Test
 	void decompressionRejectsPayloadsAboveConfiguredLimit() throws IOException {
 		byte[] oversized = new byte[CompressUtils.MAX_DECOMPRESSED_SIZE + 1];
-		try (Deflater deflater = new Deflater(Deflater.BEST_COMPRESSION, true)) {
+		try (var deflater = new CompressUtils.RawDeflater()) {
 
 			ByteArrayOutputStream output = new ByteArrayOutputStream();
 			try (DeflaterOutputStream stream = new DeflaterOutputStream(output, deflater)) {
@@ -78,4 +77,12 @@ public class CompressUtilsTest {
 		}
 	}
 
+
+    @Test
+    void preservesAnUnchangedReceivedWireMessage() throws IOException {
+        String wire = "CONTACT;01;0191C643A8AF;TESTA;U;;;100;FALSE;53.32;8.11;0";
+        SEDAPExpressMessage parsed = SEDAPExpressMessage.deserialize(wire);
+        String compressed = CompressUtils.compressMessage(parsed);
+        Assertions.assertEquals(wire, CompressUtils.decompressMessage(compressed).getReceivedWireText());
+    }
 }

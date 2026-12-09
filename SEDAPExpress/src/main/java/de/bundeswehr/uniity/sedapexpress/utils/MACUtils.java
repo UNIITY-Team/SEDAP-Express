@@ -25,7 +25,12 @@
  */
 package de.bundeswehr.uniity.sedapexpress.utils;
 
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.Arrays;
+import java.util.HexFormat;
+import java.util.List;
 import java.security.Security;
 
 import org.bouncycastle.crypto.CipherParameters;
@@ -39,6 +44,7 @@ import org.bouncycastle.crypto.params.KeyParameter;
 import org.bouncycastle.crypto.params.ParametersWithIV;
 
 import de.bundeswehr.uniity.sedapexpress.messages.OWNUNIT;
+import de.bundeswehr.uniity.sedapexpress.messages.KEYEXCHANGE.AESKeyLength;
 import de.bundeswehr.uniity.sedapexpress.messages.SEDAPExpressMessage;
 
 /**
@@ -106,14 +112,15 @@ public class MACUtils {
 	 * The message object itself is never modified.
 	 *
 	 * @param message SEDAP-Express message
+	 * @param verifyReceivedWire whether to retain the exact input for an unchanged received message
 	 * @return ISO-8859-1 bytes of the message with an empty MAC field
 	 */	
-	private static byte[] getMessageContentWithoutMAC(final SEDAPExpressMessage message) {
+	private static byte[] getMessageContentWithoutMAC(final SEDAPExpressMessage message, boolean verifyReceivedWire) {
 		String serialized = message.toString();
 		String receivedWire = message.getReceivedWireText();
 		String receivedCanonical = message.getReceivedCanonicalText();
-		if (receivedWire != null && receivedCanonical != null
-				&& clearMacField(serialized).equals(clearMacField(receivedCanonical))) {
+		if (verifyReceivedWire && receivedWire != null && receivedCanonical != null
+				&& serialized.equals(receivedCanonical)) {
 			serialized = receivedWire;
 		}
 		return clearMacField(serialized).getBytes(StandardCharsets.ISO_8859_1);
@@ -125,7 +132,7 @@ public class MACUtils {
 		for (int i = 0; i < 6; i++) {
 			separator = serialized.indexOf(';', separator + 1);
 			if (separator < 0) {
-				throw new IllegalArgumentException("Message does not contain the MAC field separator.");
+				return serialized + ";".repeat(6 - i);
 			}
 		}
 		int valueStart = separator + 1;
@@ -137,11 +144,75 @@ public class MACUtils {
 	}
 
 	private static String calcHMAC(final byte[] key, final SEDAPExpressMessage message) {
-		return calcHMAC(key, message, 256);
+		return calcHMAC(key, message, 256, false);
 	}
 
-	private static String calcHMAC(final byte[] key, final SEDAPExpressMessage message, final int macBits) {
-		final byte[] content = MACUtils.getMessageContentWithoutMAC(message);
+	private static String calcHMAC(final byte[] key, final SEDAPExpressMessage message, final int macBits, boolean verifyReceivedWire) {
+		return calcHMAC(key, MACUtils.getMessageContentWithoutMAC(message, verifyReceivedWire), macBits);
+	}
+
+	/**
+	 * Computes a full HMAC-SHA-256 over an exact wire message with its MAC field emptied.
+	 *
+	 * @param key shared HMAC key
+	 * @param wireMessage ISO-8859-1 message text without its line terminator; omitted header fields are padded
+	 * @return the 64-character hexadecimal tag
+		 */
+	public static String computeWireHMAC(byte[] key, String wireMessage) {
+		return calcHMAC(key, clearMacField(wireMessage).getBytes(StandardCharsets.ISO_8859_1), 256);
+	}
+
+	/**
+	 * Calculates the v1.5.6 KEYEXCHANGE Phase-2 tag for one peer from the exact handshake transcript.
+	 *
+	 * @param sharedSecret nonempty raw shared secret from the negotiated exchange
+	 * @param salt the agreed 32-byte key-exchange salt
+	 * @param initiatorId sender identifier of the peer that sent Phase 0
+	 * @param responderId sender identifier of the responding peer
+	 * @param initiator true when computing the initiator's tag, false for the responder's tag
+	 * @param transcript the exact ISO-8859-1 Phase-0 and Phase-1 messages, without line
+	 *                   terminators, in ICD order; two entries, or three for finite-field DH
+	 * @return the 128-bit confirmation tag as 32 uppercase hexadecimal characters
+	 * @throws IllegalArgumentException if the salt, identifiers or message count are invalid
+	 *                                  or the shared secret is empty
+	 */
+	public static String computeKeyExchangeConfirmation(byte[] sharedSecret, byte[] salt, String initiatorId,
+			String responderId, boolean initiator, List<String> transcript) {
+		if (salt == null || salt.length != EncryptionUtils.SALT_LENGTH_BYTES
+				|| initiatorId == null || initiatorId.isBlank() || responderId == null || responderId.isBlank()
+				|| transcript == null || (transcript.size() != 2 && transcript.size() != 3)) {
+			throw new IllegalArgumentException("A 32-byte salt, both peer identifiers, and a complete transcript are required");
+		}
+		byte[] key = EncryptionUtils.deriveKeyFromSharedSecretHKDFSHA256(sharedSecret,
+				AESKeyLength.KEY_LENGTH_256_BITS, salt, "SEDAP-Express 1.5.6 KEYEXCHANGE confirmation");
+		try {
+			HMac mac = new HMac(new SHA256Digest());
+			mac.init(new KeyParameter(key));
+			updateConfirmation(mac, "SEDAP-Express 1.5.6 KEYEXCHANGE");
+			updateConfirmation(mac, initiator ? "initiator" : "responder");
+			updateConfirmation(mac, initiatorId);
+			updateConfirmation(mac, responderId);
+			for (String message : transcript) {
+				updateConfirmation(mac, message);
+			}
+			byte[] tag = new byte[mac.getMacSize()];
+			mac.doFinal(tag, 0);
+			return SEDAPExpressMessage.HexFormater.formatHex(tag, 0, 16);
+		} finally {
+			Arrays.fill(key, (byte) 0);
+		}
+	}
+
+	private static void updateConfirmation(HMac mac, String field) {
+		if (field == null || !StandardCharsets.ISO_8859_1.newEncoder().canEncode(field) || field.indexOf('\n') >= 0 || field.indexOf('\r') >= 0) {
+			throw new IllegalArgumentException("Confirmation fields must be single-line ISO-8859-1 text");
+		}
+		byte[] bytes = field.getBytes(StandardCharsets.ISO_8859_1);
+		mac.update(ByteBuffer.allocate(Integer.BYTES).putInt(bytes.length).array(), 0, Integer.BYTES);
+		mac.update(bytes, 0, bytes.length);
+	}
+
+	private static String calcHMAC(final byte[] key, final byte[] content, final int macBits) {
 		HMac hmac = new HMac(new SHA256Digest());
 		hmac.init(new KeyParameter(key));
 		hmac.update(content, 0, content.length);
@@ -158,11 +229,11 @@ public class MACUtils {
 	 * @return uppercase hexadecimal representation of the 32-bit CMAC
 	 */
 	private static String calcCMAC(final byte[] key, final SEDAPExpressMessage message) {
-		return calcCMAC(key, message, 32);
+		return calcCMAC(key, message, 32, false);
 	}
 
-	private static String calcCMAC(final byte[] key, final SEDAPExpressMessage message, final int macBits) {
-		final byte[] content = MACUtils.getMessageContentWithoutMAC(message);
+	private static String calcCMAC(final byte[] key, final SEDAPExpressMessage message, final int macBits, boolean verifyReceivedWire) {
+		final byte[] content = MACUtils.getMessageContentWithoutMAC(message, verifyReceivedWire);
 		final CipherParameters cipherParameters = new KeyParameter(key);
 		final CMac cmac = new CMac(new AESLightEngine(), macBits);
 		cmac.init(cipherParameters);
@@ -181,11 +252,11 @@ public class MACUtils {
 	 * @return uppercase hexadecimal representation of the 32-bit GMAC
 	 */
 	private static String calcGMAC(final byte[] key, final byte[] initVector, final SEDAPExpressMessage message) {
-		return calcGMAC(key, initVector, message, 32);
+		return calcGMAC(key, initVector, message, 32, false);
 	}
 
-	private static String calcGMAC(final byte[] key, final byte[] initVector, final SEDAPExpressMessage message, final int macBits) {
-		final byte[] content = MACUtils.getMessageContentWithoutMAC(message);
+	private static String calcGMAC(final byte[] key, final byte[] initVector, final SEDAPExpressMessage message, final int macBits, boolean verifyReceivedWire) {
+		final byte[] content = MACUtils.getMessageContentWithoutMAC(message, verifyReceivedWire);
 		final CipherParameters cipherParameters = new KeyParameter(key);
 		final ParametersWithIV cipherParametersWithInitVector = new ParametersWithIV(cipherParameters, initVector);
 		final GMac gmac = new GMac(GCMBlockCipher.newInstance(new AESLightEngine()), macBits);
@@ -204,7 +275,7 @@ public class MACUtils {
 	 * @return the same message with a 128-bit HMAC tag
 	 */
 	public static SEDAPExpressMessage setMACFieldWith128BitHMAC(final byte[] key, final SEDAPExpressMessage message) {
-		message.setMAC(MACUtils.calcHMAC(key, message, 128));
+		message.setMAC(MACUtils.calcHMAC(key, message, 128, false));
 		return message;
 	}
 
@@ -216,7 +287,7 @@ public class MACUtils {
 	 * @return the same message with a 128-bit CMAC tag
 	 */
 	public static SEDAPExpressMessage setMACFieldWith128BitCMAC(final byte[] key, final SEDAPExpressMessage message) {
-		message.setMAC(MACUtils.calcCMAC(key, message, 128));
+		message.setMAC(MACUtils.calcCMAC(key, message, 128, false));
 		return message;
 	}
 
@@ -229,7 +300,7 @@ public class MACUtils {
 	 * @return the same message with a 128-bit GMAC tag
 	 */
 	public static SEDAPExpressMessage setMACFieldWith128BitGMAC(final byte[] key, final byte[] initVector, final SEDAPExpressMessage message) {
-		message.setMAC(MACUtils.calcGMAC(key, initVector, message, 128));
+		message.setMAC(MACUtils.calcGMAC(key, initVector, message, 128, false));
 		return message;
 	}
 
@@ -304,7 +375,7 @@ public class MACUtils {
 		if (key == null || message == null || message.getMAC() == null || message.getMAC().length() != 32) {
 			return false;
 		}
-		return MACUtils.calcHMAC(key, message, 128).equalsIgnoreCase(message.getMAC());
+		return tagsMatch(calcHMAC(key, message, 128, true), message.getMAC());
 	}
 
 	/**
@@ -324,14 +395,46 @@ public class MACUtils {
 		final String receivedMAC = message.getMAC();
 		return switch (receivedMAC.length()) {
 		case 8 -> initVector == null
-				? MACUtils.calcHMAC(key, message, 32).equalsIgnoreCase(receivedMAC) || MACUtils.calcCMAC(key, message, 32).equalsIgnoreCase(receivedMAC)
-				: MACUtils.calcGMAC(key, initVector, message, 32).equalsIgnoreCase(receivedMAC);
+				? tagsMatch(calcHMAC(key, message, 32, true), receivedMAC) || tagsMatch(calcCMAC(key, message, 32, true), receivedMAC)
+				: tagsMatch(calcGMAC(key, initVector, message, 32, true), receivedMAC);
 		case 32 -> initVector == null
-				? MACUtils.calcHMAC(key, message, 128).equalsIgnoreCase(receivedMAC) || MACUtils.calcCMAC(key, message, 128).equalsIgnoreCase(receivedMAC)
-				: MACUtils.calcGMAC(key, initVector, message, 128).equalsIgnoreCase(receivedMAC);
-		case 64 -> initVector == null && MACUtils.calcHMAC(key, message, 256).equalsIgnoreCase(receivedMAC);
+				? tagsMatch(calcHMAC(key, message, 128, true), receivedMAC) || tagsMatch(calcCMAC(key, message, 128, true), receivedMAC)
+				: tagsMatch(calcGMAC(key, initVector, message, 128, true), receivedMAC);
+		case 64 -> initVector == null && tagsMatch(calcHMAC(key, message, 256, true), receivedMAC);
 		default -> false;
 		};
+	}
+
+	/**
+	 * Verifies only HMAC-SHA-256 using the tag length carried by the message.
+	 *
+	 * @param key shared HMAC key
+	 * @param message received message
+	 * @return whether the 32-, 128- or 256-bit HMAC tag is valid
+	 */
+	public static boolean isMessageAuthenticWithHMAC(byte[] key, SEDAPExpressMessage message) {
+		String tag = message.getMAC();
+		return tag != null && (tag.length() == 8 || tag.length() == 32 || tag.length() == 64)
+				&& tagsMatch(calcHMAC(key, message, tag.length() * 4, true), tag);
+	}
+
+	/**
+	 * Verifies only AES-CMAC using the tag length carried by the message.
+	 *
+	 * @param key shared AES key
+	 * @param message received message
+	 * @return whether the 32- or 128-bit CMAC tag is valid
+	 */
+	public static boolean isMessageAuthenticWithCMAC(byte[] key, SEDAPExpressMessage message) {
+		String tag = message.getMAC();
+		return tag != null && (tag.length() == 8 || tag.length() == 32)
+				&& tagsMatch(calcCMAC(key, message, tag.length() * 4, true), tag);
+	}
+
+	private static boolean tagsMatch(String expected, String supplied) {
+		return supplied != null && expected.length() == supplied.length()
+				&& SEDAPExpressMessage.MAC_MATCHER.matcher(supplied).matches()
+				&& MessageDigest.isEqual(HexFormat.of().parseHex(expected), HexFormat.of().parseHex(supplied));
 	}
 
 	/**

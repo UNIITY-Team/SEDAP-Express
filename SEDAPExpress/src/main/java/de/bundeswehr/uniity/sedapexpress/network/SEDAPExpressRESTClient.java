@@ -66,7 +66,7 @@ public class SEDAPExpressRESTClient extends SEDAPExpressCommunicator implements 
 
 	private final Gson gson = new Gson();
 
-	private static final LinkedBlockingQueue<SEDAPExpressMessage> messageBuffer = new LinkedBlockingQueue<>();
+	private final LinkedBlockingQueue<String> messageBuffer = new LinkedBlockingQueue<>();
 
 	/**
 	 * Instantiate a new SEDAP-Express REST client
@@ -142,7 +142,7 @@ public class SEDAPExpressRESTClient extends SEDAPExpressCommunicator implements 
 
 						logInput("REST client received " + jsonMessage.getMessages().size() + " messages from the server!");
 
-						jsonMessage.getMessages().forEach(message -> distributeReceivedSEDAPExpressMessage(SEDAPExpressMessage.deserialize(message.getMessage())));
+						jsonMessage.getMessages().forEach(message -> distributeReceivedSEDAPExpressMessage(decodeWireMessage(message.getMessage())));
 
 					} catch (Exception e) {
 						SEDAPExpressRESTClient.logger.logp(Level.SEVERE, "SEDAPExpressRESTClient", "run()", "Could not porcess server response!", e.getLocalizedMessage());
@@ -157,14 +157,16 @@ public class SEDAPExpressRESTClient extends SEDAPExpressCommunicator implements 
 				}
 
 				// Messages senden
-				if (!SEDAPExpressRESTClient.messageBuffer.isEmpty()) {
+				if (!this.messageBuffer.isEmpty()) {
 
-					logInput("REST client sending " + SEDAPExpressRESTClient.messageBuffer.size() + " messages to the server...");
+					logInput("REST client sending " + this.messageBuffer.size() + " messages to the server...");
 
 					SEDAPExpressJSONMessage jsonMessage = new SEDAPExpressJSONMessage();
 					int msgCounter = 0;
-					while (!SEDAPExpressRESTClient.messageBuffer.isEmpty()) {
-						jsonMessage.getMessages().add(new Message(SEDAPExpressRESTClient.messageBuffer.take().toString()));
+					var batch = new java.util.ArrayList<String>();
+					this.messageBuffer.drainTo(batch);
+					for (String wire : batch) {
+						jsonMessage.getMessages().add(new Message(wire));
 						msgCounter++;
 					}
 
@@ -231,7 +233,7 @@ public class SEDAPExpressRESTClient extends SEDAPExpressCommunicator implements 
 			return false;
 		}
 
-		SEDAPExpressRESTClient.messageBuffer.add(message);
+		this.messageBuffer.add(protectWireMessage(message.toString()));
 
 		return true;
 	}

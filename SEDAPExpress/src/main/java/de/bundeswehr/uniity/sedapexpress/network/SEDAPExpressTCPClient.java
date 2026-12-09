@@ -201,7 +201,7 @@ public class SEDAPExpressTCPClient extends SEDAPExpressCommunicator implements R
 
 						try {
 							if (message != null) {
-								distributeReceivedSEDAPExpressMessage(SEDAPExpressMessage.deserialize(message));
+								distributeReceivedSEDAPExpressMessage(decodeWireMessage(message));
 							} else {
 								break;
 							}
@@ -263,10 +263,13 @@ public class SEDAPExpressTCPClient extends SEDAPExpressCommunicator implements R
 	public boolean sendSEDAPExpressMessage(SEDAPExpressMessage message) throws IOException {
 
 		try {
-			if (this.socket.write(ByteBuffer.wrap(SEDAPExpressMessage.serialize(message).getBytes(StandardCharsets.ISO_8859_1))) >= 0) {
-				return true;
+			ByteBuffer bytes = ByteBuffer.wrap(protectWireMessage(SEDAPExpressMessage.serialize(message)).getBytes(StandardCharsets.ISO_8859_1));
+			synchronized (this) {
+				while (bytes.hasRemaining()) {
+					this.socket.write(bytes);
+				}
 			}
-			return false;
+			return true;
 
 		} catch (IOException e) {
 			this.lastException = e;

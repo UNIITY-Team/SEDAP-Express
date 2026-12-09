@@ -10,7 +10,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
-import java.util.zip.Inflater;
 import java.util.zip.InflaterInputStream;
 
 import javax.crypto.Cipher;
@@ -96,10 +95,9 @@ class WireEncodingTest {
 		String compressed = CompressUtils.compressMessage(message);
 
 		byte[] compressedBytes = Base64.getDecoder().decode(compressed);
-		try (Inflater inflater = new Inflater(true)) {
-			try (InflaterInputStream input = new InflaterInputStream(new ByteArrayInputStream(compressedBytes), inflater)) {
-				assertArrayEquals(message.toString().getBytes(StandardCharsets.ISO_8859_1), input.readAllBytes());
-			}
+		try (var inflater = new CompressUtils.RawInflater();
+				InflaterInputStream input = new InflaterInputStream(new ByteArrayInputStream(compressedBytes), inflater)) {
+			assertArrayEquals(message.toString().getBytes(StandardCharsets.ISO_8859_1), input.readAllBytes());
 		}
 
 		TEXT decoded = (TEXT) CompressUtils.decompressMessage(compressed);

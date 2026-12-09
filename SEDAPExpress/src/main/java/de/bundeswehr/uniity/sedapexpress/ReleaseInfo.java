@@ -25,8 +25,6 @@
  */
 package de.bundeswehr.uniity.sedapexpress;
 
-import de.bundeswehr.uniity.sedapexpress.messages.HEARTBEAT;
-
 /**
  * Give some information about that release.
  * 
@@ -36,11 +34,21 @@ import de.bundeswehr.uniity.sedapexpress.messages.HEARTBEAT;
 public class ReleaseInfo {
 
 	/**
-	 * Runs the application entry point.
-	 * @param args value for args
+	 * Prints the SDK release information.
+	 *
+	 * @param args command-line arguments; ignored
 	 */
 	public static void main(String[] args) {
-		new HEARTBEAT();
+		System.out.println("""
+
+				***************************************************
+				***************************************************
+				**   SEDAP-Express v1.5.6 (December 8, 2026)     **
+				**    Licensed under the BSD-2-clause License    **
+				** (C)2024-2026, Federal Armed Forces of Germany **
+				***************************************************
+				***************************************************
+				""");
 	}
 
 }

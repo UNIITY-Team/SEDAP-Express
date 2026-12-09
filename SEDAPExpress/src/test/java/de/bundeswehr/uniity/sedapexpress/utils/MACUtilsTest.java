@@ -297,4 +297,39 @@ class MACUtilsTest {
 			return serializeHeader().append(payload).toString();
 		}
 	}
+
+    @Test
+    void signingParsedMessagesUsesTheSerializedText() {
+        byte[] key = new byte[16];
+        SEDAPExpressMessage parsed = SEDAPExpressMessage.deserialize(
+                "CONTACT;01;0191C643A8AF;TESTA;U;;;100;FALSE;53.32;8.11;0");
+        assertNotNull(parsed);
+        MACUtils.setMACFieldWith128BitCMAC(key, parsed);
+        SEDAPExpressMessage sent = SEDAPExpressMessage.deserialize(parsed.toString());
+        assertTrue(MACUtils.isMessageAuthenticWithCMAC(key, sent));
+        assertFalse(MACUtils.isMessageAuthenticWithHMAC(key, sent));
+    }
+
+    @Test
+    void compactHeartbeatCanBeSignedAndVerified() {
+        byte[] key = new byte[16];
+        SEDAPExpressMessage parsed = SEDAPExpressMessage.deserialize("HEARTBEAT;43;0195236D151A;1022;U");
+        MACUtils.setMACFieldWith128BitHMAC(key, parsed);
+        assertTrue(parsed.toString().startsWith("HEARTBEAT;43;0195236D151A;1022;U;;"));
+        assertTrue(MACUtils.isMessageAuthenticWithHMAC(key, SEDAPExpressMessage.deserialize(parsed.toString())));
+    }
+
+    @Test
+    void keyConfirmationMatchesIndependentTranscriptVectors() {
+        byte[] shared = new byte[32];
+        byte[] salt = new byte[32];
+        Arrays.fill(shared, (byte) 3);
+        Arrays.fill(salt, (byte) 7);
+        var transcript = java.util.List.of("KEYEXCHANGE;01;;INIT;;;;RESP;1;0;128;;;;YWJj",
+                "KEYEXCHANGE;02;;RESP;;;;INIT;1;1;;;;;;ZGVm");
+        assertEquals("37BD6180E2E32B9BE34F7CDF49B3BB6F",
+                MACUtils.computeKeyExchangeConfirmation(shared, salt, "INIT", "RESP", true, transcript));
+        assertEquals("370CC6008BB429896E7A62352380C7E1",
+                MACUtils.computeKeyExchangeConfirmation(shared, salt, "INIT", "RESP", false, transcript));
+    }
 }

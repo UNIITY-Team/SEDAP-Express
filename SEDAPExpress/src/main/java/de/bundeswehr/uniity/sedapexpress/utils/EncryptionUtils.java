@@ -320,6 +320,27 @@ public final class EncryptionUtils {
     }
 
     /**
+     * Derives one directional AES traffic key from the raw key-exchange secret.
+     *
+     * @param sharedSecret nonempty raw shared secret
+     * @param aesKeyLength AES-128 or AES-256
+     * @param salt the agreed 32-byte key-exchange salt
+     * @param algorithmLabel the case-sensitive algorithm label from the SEDAP-Express ICD
+     * @param initiatorToResponder true for traffic sent by the Phase-0 sender; false for the reverse direction
+     * @return the 16- or 32-byte traffic key
+     * @throws IllegalArgumentException if a required input is missing or invalid
+     */
+    public static byte[] deriveDirectionalKey(byte[] sharedSecret, AESKeyLength aesKeyLength, byte[] salt,
+            String algorithmLabel, boolean initiatorToResponder) {
+        if (salt == null || salt.length != SALT_LENGTH_BYTES || algorithmLabel == null || algorithmLabel.isBlank()) {
+            throw new IllegalArgumentException("A 32-byte exchange salt and algorithm label are required.");
+        }
+        String direction = initiatorToResponder ? "initiator to responder" : "responder to initiator";
+        return deriveKeyFromSharedSecretHKDFSHA256(sharedSecret, aesKeyLength, salt,
+                "SEDAP-Express v1 AES session key / " + algorithmLabel + " / " + direction);
+    }
+
+    /**
      * Derives an AES-128 or AES-256 key from a password using Argon2id version 1.3, 64 MiB of memory,
      * three iterations, and one lane. The returned key is derived from the password and supplied salt.
      *

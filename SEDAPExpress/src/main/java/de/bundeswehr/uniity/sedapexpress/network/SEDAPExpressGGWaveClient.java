@@ -477,21 +477,20 @@ public class SEDAPExpressGGWaveClient extends SEDAPExpressCommunicator {
 
 	private void processCompleteMessage(byte[] payload) {
 		String serialized = new String(payload, StandardCharsets.ISO_8859_1);
-		for (String message : serialized.split("\\n")) {
-			String candidate = message.trim();
-			if (candidate.isEmpty()) {
+		for (String candidate : serialized.split("\\n")) {
+			if (candidate.isBlank()) {
 				continue;
 			}
 
 			try {
-				String[] fields = candidate.split(";", -1);
-				if (fields.length > 0 && "ACKNOWLEDGE".equalsIgnoreCase(fields[0])) {
+				SEDAPExpressMessage parsed = decodeWireMessage(candidate);
+				if (parsed != null && parsed.getMessageType() == SEDAPExpressMessage.MessageType.ACKNOWLEDGE) {
+					String[] fields = parsed.getReceivedWireText().split(";", -1);
 					processAcknowledgement(fields);
 					logInput(candidate);
 					continue;
 				}
 
-				SEDAPExpressMessage parsed = SEDAPExpressMessage.deserialize(candidate);
 				if (parsed != null) {
 					logInput(candidate);
 
@@ -543,7 +542,7 @@ public class SEDAPExpressGGWaveClient extends SEDAPExpressCommunicator {
 		String time = String.format(java.util.Locale.ROOT, "%012X", System.currentTimeMillis());
 		String type = received.getMessageType().name();
 		String ack = "ACKNOWLEDGE;" + ackNumber + ";" + time + ";" + this.localSenderId + ";" + this.localClassification + ";;;" + received.getSender() + ";" + type + ";" + number + "\n";
-		byte[] bytes = ack.getBytes(StandardCharsets.ISO_8859_1);
+		byte[] bytes = protectWireMessage(ack).getBytes(StandardCharsets.ISO_8859_1);
 
 		synchronized (this.transmitLock) {
 			if (!this.status || this.ggwaveInstance < 0) {
@@ -721,6 +720,7 @@ public class SEDAPExpressGGWaveClient extends SEDAPExpressCommunicator {
 		}
 
 		try {
+			wireMessage = protectWireMessage(wireMessage);
 			int attempts = requestAck ? MAX_ACK_ATTEMPTS : 1;
 			for (int attempt = 1; attempt <= attempts; attempt++) {
 				synchronized (this.transmitLock) {

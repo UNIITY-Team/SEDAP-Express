@@ -44,6 +44,7 @@ import java.util.logging.Logger;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
+import de.bundeswehr.uniity.sedapexpress.ReleaseInfo;
 import de.bundeswehr.uniity.sedapexpress.messages.COMMAND.PowerState;
 
 /**
@@ -883,15 +884,7 @@ public abstract class SEDAPExpressMessage implements Comparable<SEDAPExpressMess
 	}
 
 	static {
-		System.out.println("""
-					\n
-				***************************************************
-				***************************************************
-				**   SEDAP-Express v1.5.5 (November 23th, 2026)  **
-				**    Licensed under the BSD-2-clause License    **
-				** (C)2024-2026, Federal Armed Forces of Germany **
-				***************************************************
-				***************************************************\n""");
+		ReleaseInfo.main(new String[0]);
 	}
 
 	/**

@@ -530,7 +530,7 @@ public class KEYEXCHANGE extends SEDAPExpressMessage {
 		// PrimeNumber
 		if (message.hasNext()) {
 			value = message.next();
-			if (SEDAPExpressMessage.matchesPattern(SEDAPExpressMessage.BIGINTEGER_MATCHER, value)) {
+			if (SEDAPExpressMessage.matchesPattern(SEDAPExpressMessage.HEXNUMBER_MATCHER, value)) {
 				this.primeNumber = new BigInteger(value, 16);
 				if (!dhParametersRequired) {
 					SEDAPExpressMessage.logger.logp(Level.SEVERE, "KEYEXCHANGE", "KEYEXCHANGE(Iterator<String> message)",
@@ -552,7 +552,7 @@ public class KEYEXCHANGE extends SEDAPExpressMessage {
 		// NaturalNumber (Generator)
 		if (message.hasNext()) {
 			value = message.next();
-			if (SEDAPExpressMessage.matchesPattern(SEDAPExpressMessage.BIGINTEGER_MATCHER, value)) {
+			if (SEDAPExpressMessage.matchesPattern(SEDAPExpressMessage.HEXNUMBER_MATCHER, value)) {
 				this.naturalNumber = new BigInteger(value, 16);
 				if (!dhParametersRequired) {
 					SEDAPExpressMessage.logger.logp(Level.SEVERE, "KEYEXCHANGE", "KEYEXCHANGE(Iterator<String> message)",
@@ -761,8 +761,8 @@ public class KEYEXCHANGE extends SEDAPExpressMessage {
 				.append((this.recipient != null) ? this.recipient : "").append(";")
 				.append((this.algorithmType != null) ? this.algorithmType : "").append(";").append((this.phase != null) ? this.phase : "").append(";")
 				.append((this.aesKeyLength != null) ? this.aesKeyLength : "").append(";").append((this.dhParameterLength != null) ? this.dhParameterLength : "").append(";")
-				.append((this.primeNumber != null) ? this.primeNumber.toString(16) : "").append(";")
-				.append((this.naturalNumber != null) ? SEDAPExpressMessage.HexFormater.formatHex(this.naturalNumber.toByteArray()) : "").append(";")
+				.append((this.primeNumber != null) ? this.primeNumber.toString(16).toUpperCase(java.util.Locale.ROOT) : "").append(";")
+				.append((this.naturalNumber != null) ? this.naturalNumber.toString(16).toUpperCase(java.util.Locale.ROOT) : "").append(";")
 				.append((this.salt != null) ? Base64.toBase64String(this.salt) : "").append(";").append((this.publicData != null) ? Base64.toBase64String(this.publicData) : "").toString());
 	}
 }

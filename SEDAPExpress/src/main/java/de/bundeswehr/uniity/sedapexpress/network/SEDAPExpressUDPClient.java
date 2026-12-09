@@ -31,13 +31,9 @@ import java.net.BindException;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
-import java.net.InterfaceAddress;
+import java.net.InetSocketAddress;
 import java.net.MulticastSocket;
-import java.net.NetworkInterface;
-import java.net.SocketException;
 import java.util.Arrays;
-import java.util.Enumeration;
-import java.util.HashSet;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -64,7 +60,7 @@ public class SEDAPExpressUDPClient extends SEDAPExpressCommunicator implements R
 
 	private final int port;
 
-	private boolean status = true;
+	private volatile boolean status = true;
 
 	private Thread ownThread;
 
@@ -91,7 +87,9 @@ public class SEDAPExpressUDPClient extends SEDAPExpressCommunicator implements R
 
 		try {
 			if (InetAddress.getByName(this.receiver).isMulticastAddress()) {
-				this.socket = new MulticastSocket(this.port);
+				MulticastSocket multicast = new MulticastSocket(this.port);
+				this.socket = multicast;
+				multicast.joinGroup(new InetSocketAddress(InetAddress.getByName(this.receiver), this.port), null);
 			} else {
 				this.socket = new DatagramSocket(this.port);
 			}
@@ -131,26 +129,6 @@ public class SEDAPExpressUDPClient extends SEDAPExpressCommunicator implements R
 	@Override
 	public void run() {
 
-		HashSet<InetAddress> localIPAddresses = new HashSet<>();
-
-		try {
-			final Enumeration<NetworkInterface> enumInterf = NetworkInterface.getNetworkInterfaces();
-
-			while (enumInterf.hasMoreElements()) {
-				final NetworkInterface networkInterface = enumInterf.nextElement();
-
-				if (networkInterface.isUp() && !networkInterface.getInterfaceAddresses().isEmpty()) {
-
-					for (final InterfaceAddress ip : networkInterface.getInterfaceAddresses()) {
-
-						localIPAddresses.add(ip.getAddress());
-					}
-				}
-			}
-		} catch (SocketException e) {
-
-		}
-
 		while (this.status) {
 
 			try {
@@ -159,15 +137,8 @@ public class SEDAPExpressUDPClient extends SEDAPExpressCommunicator implements R
 
 				this.socket.receive(packet);
 
-				final InetAddress sender = packet.getAddress();
-
-				// Do not receive packages from yourself
-				if (localIPAddresses.contains(sender)) {
-					continue;
-				}
-
 				Arrays.asList(new String(packet.getData(), 0, packet.getLength(), StandardCharsets.ISO_8859_1).split("\n"))
-						.forEach(message -> distributeReceivedSEDAPExpressMessage(SEDAPExpressMessage.deserialize(message)));
+						.forEach(message -> distributeReceivedSEDAPExpressMessage(decodeWireMessage(message)));
 
 			} catch (final Exception e) {
 				this.lastException = e;
@@ -194,7 +165,7 @@ public class SEDAPExpressUDPClient extends SEDAPExpressCommunicator implements R
 	@Override
 	public boolean sendSEDAPExpressMessage(SEDAPExpressMessage message) throws IOException {
 
-		byte[] data = SEDAPExpressMessage.serialize(message).getBytes(StandardCharsets.ISO_8859_1);
+		byte[] data = protectWireMessage(SEDAPExpressMessage.serialize(message)).getBytes(StandardCharsets.ISO_8859_1);
 		try {
 			this.socket.send(new DatagramPacket(data, data.length, InetAddress.getByName(this.receiver), this.port));
 		} catch (IOException e) {

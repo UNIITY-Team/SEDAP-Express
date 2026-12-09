@@ -75,8 +75,13 @@ public class CompressUtils {
 	 * @throws NullPointerException if {@code message} is {@code null}
 	 */
 	public static String compressMessage(SEDAPExpressMessage message) {
-		byte[] input = message.toString().getBytes(StandardCharsets.ISO_8859_1);
-		try (Deflater localDeflater = new Deflater(Deflater.BEST_COMPRESSION, true)) {
+
+		String current = message.toString();
+		String received = message.getReceivedWireText();
+		String wire = received != null && current.equals(message.getReceivedCanonicalText()) ? received : current;
+		byte[] input = wire.getBytes(StandardCharsets.ISO_8859_1);
+
+		try (RawDeflater localDeflater = new RawDeflater()) {
 
 			ByteArrayOutputStream output = new ByteArrayOutputStream();
 			try (DeflaterOutputStream stream = new DeflaterOutputStream(output, localDeflater)) {
@@ -86,6 +91,7 @@ public class CompressUtils {
 		} catch (IOException exception) {
 			return null;
 		}
+
 	}
 
 	/**
@@ -101,7 +107,7 @@ public class CompressUtils {
 		if (compressedMessage == null) {
 			return null;
 		}
-		try (Inflater localInflater = new Inflater(true)) {
+		try (RawInflater localInflater = new RawInflater()) {
 
 			byte[] compressed = Base64.decode(compressedMessage);
 			ByteArrayOutputStream output = new ByteArrayOutputStream();
@@ -121,8 +127,41 @@ public class CompressUtils {
 				return null;
 			}
 			return SEDAPExpressMessage.deserialize(output.toString(StandardCharsets.ISO_8859_1));
+
 		} catch (IOException | RuntimeException exception) {
 			return null;
+		}
+	}
+
+	/**
+	 * Adds Java 17-compatible resource management to a raw DEFLATE compressor.
+	 *
+	 * @author Volker Voß
+	 */
+	static final class RawDeflater extends Deflater implements AutoCloseable {
+		RawDeflater() {
+			super(Deflater.BEST_COMPRESSION, true);
+		}
+
+		@Override
+		public void close() {
+			end();
+		}
+	}
+
+	/**
+	 * Adds Java 17-compatible resource management to a raw DEFLATE decompressor.
+	 *
+	 * @author Volker Voß
+	 */
+	static final class RawInflater extends Inflater implements AutoCloseable {
+		RawInflater() {
+			super(true);
+		}
+
+		@Override
+		public void close() {
+			end();
 		}
 	}
 

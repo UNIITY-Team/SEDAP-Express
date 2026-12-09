@@ -26,15 +26,18 @@
 package de.bundeswehr.uniity.sedapexpress.network;
 
 import java.io.IOException;
-import java.lang.ProcessBuilder.Redirect;
-import java.text.SimpleDateFormat;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.Base64;
-import java.util.Calendar;
 import java.util.Collection;
 import java.util.HexFormat;
 import java.util.Set;
-import java.util.TimeZone;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.logging.Level;
@@ -48,6 +51,8 @@ import de.bundeswehr.uniity.sedapexpress.processing.SEDAPExpressInputLoggingSubs
 import de.bundeswehr.uniity.sedapexpress.processing.SEDAPExpressOutputLoggingSubscriber;
 import de.bundeswehr.uniity.sedapexpress.processing.SEDAPExpressSubscriber;
 import de.bundeswehr.uniity.sedapexpress.utils.EncryptionUtils;
+import de.bundeswehr.uniity.sedapexpress.utils.MACUtils;
+import de.bundeswehr.uniity.sedapexpress.utils.TimeUtils;
 
 /**
  * Represents or provides the sedapexpress communicator functionality.
@@ -57,7 +62,7 @@ import de.bundeswehr.uniity.sedapexpress.utils.EncryptionUtils;
  */
 public abstract class SEDAPExpressCommunicator {
 
-	protected static Logger logger = Logger.getLogger(Logger.GLOBAL_LOGGER_NAME);
+	protected static final Logger logger = Logger.getLogger(Logger.GLOBAL_LOGGER_NAME);
 	static {
 		SEDAPExpressCommunicator.logger.setLevel(Level.ALL);
 	}
@@ -197,7 +202,7 @@ public abstract class SEDAPExpressCommunicator {
 		}
 	}
 
-	private static boolean useMessageAuthentication = false;
+	private static volatile boolean useMessageAuthentication = false;
 
 	/**
 	 * Enables the authentication of messages. You also have to set a shared secret
@@ -209,7 +214,7 @@ public abstract class SEDAPExpressCommunicator {
 	 *         fullfilled or the shared secret key is not useable.
 	 */
 	public static boolean enableMessageAuthentication() {
-		SEDAPExpressCommunicator.useMessageAuthentication = true && EncryptionUtils.checkKey(SEDAPExpressCommunicator.sharedSecretKey);
+		SEDAPExpressCommunicator.useMessageAuthentication = EncryptionUtils.checkKey(SEDAPExpressCommunicator.sharedSecretKey);
 		return SEDAPExpressCommunicator.useMessageAuthentication;
 	}
 
@@ -220,7 +225,7 @@ public abstract class SEDAPExpressCommunicator {
 		SEDAPExpressCommunicator.useMessageAuthentication = false;
 	}
 
-	private static boolean useMessageEncryption = false;
+	private static volatile boolean useMessageEncryption = false;
 
 	/**
 	 * Enables the encryption of messages. You also have to set a shared secret key
@@ -232,7 +237,7 @@ public abstract class SEDAPExpressCommunicator {
 	 *         fullfilled or the shared secret key is not useable.
 	 */
 	public static boolean enableMessageEncrytion() {
-		SEDAPExpressCommunicator.useMessageEncryption = true && EncryptionUtils.checkKey(SEDAPExpressCommunicator.sharedSecretKey);
+		SEDAPExpressCommunicator.useMessageEncryption = EncryptionUtils.checkKey(SEDAPExpressCommunicator.sharedSecretKey);
 		return SEDAPExpressCommunicator.useMessageEncryption;
 	}
 
@@ -243,7 +248,29 @@ public abstract class SEDAPExpressCommunicator {
 		SEDAPExpressCommunicator.useMessageEncryption = false;
 	}
 
-	private static byte[] sharedSecretKey;
+	private static volatile byte[] sharedSecretKey;
+	private volatile byte[][] directionalEncryptionKeys;
+
+	/**
+	 * Configures directional AES-GCM keys for this communicator after a confirmed key exchange.
+	 * Passing two null values clears the directional configuration.
+	 *
+	 * @param transmitKey a 16- or 32-byte local transmit key, or null when clearing
+	 * @param receiveKey a distinct key of the same size for receive traffic, or null when clearing
+	 * @throws IllegalArgumentException if the keys have invalid or unequal lengths, are equal,
+	 *                                  or only one is null
+	 */
+	public void setDirectionalEncryptionKeys(byte[] transmitKey, byte[] receiveKey) {
+		if (transmitKey == null && receiveKey == null) {
+			this.directionalEncryptionKeys = null;
+			return;
+		}
+		if (!EncryptionUtils.checkKey(transmitKey) || !EncryptionUtils.checkKey(receiveKey)
+				|| transmitKey.length != receiveKey.length || Arrays.equals(transmitKey, receiveKey)) {
+			throw new IllegalArgumentException("Distinct transmit and receive AES keys of the same length are required");
+		}
+		this.directionalEncryptionKeys = new byte[][] { transmitKey.clone(), receiveKey.clone() };
+	}
 
 	/**
 	 * Gives the current shared secret key back, which will be used if encryption or
@@ -252,7 +279,8 @@ public abstract class SEDAPExpressCommunicator {
 	 * @return the shared secrey key
 	 */
 	public static byte[] getSharedSecretKey() {
-		return SEDAPExpressCommunicator.sharedSecretKey;
+		byte[] key = sharedSecretKey;
+		return key == null ? null : key.clone();
 	}
 
 	/**
@@ -272,7 +300,7 @@ public abstract class SEDAPExpressCommunicator {
 	 * @param sharedSecretKey value for shared secret key
 	 */
 	public static void setSharedSecretKey(byte[] sharedSecretKey) {
-		SEDAPExpressCommunicator.sharedSecretKey = sharedSecretKey;
+		SEDAPExpressCommunicator.sharedSecretKey = sharedSecretKey == null ? null : sharedSecretKey.clone();
 	}
 
 	/**
@@ -304,117 +332,145 @@ public abstract class SEDAPExpressCommunicator {
 	 */
 	public abstract boolean sendSEDAPExpressMessage(SEDAPExpressMessage message) throws IOException;
 
-	public byte timesyncNumber = 0;
-
-	class TimeSyncRunnable extends Thread implements SEDAPExpressSubscriber {
-
-		TIMESYNC timesyncAnswer;
-
-	/**
-	 * Processes the incoming communication or work item.
-	 */
-		@Override
-		public void run() {
-			SEDAPExpressCommunicator.logger.logp(Level.INFO, "SEDAPExpressCommunicator", "doTimesync()", "Started time synchronization process...");
-
-			this.timesyncAnswer = null;
-
-			if (SEDAPExpressCommunicator.this.timesyncNumber == 0x7F)
-				SEDAPExpressCommunicator.this.timesyncNumber = 0;
-
+	String protectWireMessage(String message) throws IOException {
+		byte[][] directionalKeys = this.directionalEncryptionKeys;
+		boolean encrypt = directionalKeys != null || useMessageEncryption;
+		boolean authenticate = useMessageAuthentication;
+		if (!encrypt && !authenticate) {
+			return message;
+		}
+		byte[] key = sharedSecretKey;
+		byte[] encryptionKey = directionalKeys == null ? key : directionalKeys[0];
+		if ((encrypt && !EncryptionUtils.checkKey(encryptionKey)) || (authenticate && !EncryptionUtils.checkKey(key))) {
+			throw new IOException("Message protection requires a valid shared key");
+		}
+		String wire = removeLineTerminator(message);
+		if (authenticate && !usesConfirmationMac(wire)) {
+			String[] fields = Arrays.copyOf(wire.split(";", 8), 8);
+			for (int i = 0; i < fields.length; i++) {
+				if (fields[i] == null) {
+					fields[i] = "";
+				}
+			}
+			String header = String.join(";", Arrays.copyOf(fields, 6)) + ";";
+			String payload = fields[7].isEmpty() ? "" : ";" + fields[7];
+			wire = header + MACUtils.computeWireHMAC(key, header + payload) + payload;
+		} else if (authenticate && !encrypt) {
+			throw new IOException("Phase-2 KEYEXCHANGE requires a separate authenticated transport");
+		}
+		if (encrypt) {
 			try {
-				sendSEDAPExpressMessage(
-						new TIMESYNC(SEDAPExpressCommunicator.this.timesyncNumber++, System.currentTimeMillis(), SEDAPExpressCommunicator.this.createSenderId(), null, Acknowledgement.TRUE, null));
-			} catch (IOException e) {
-
-				SEDAPExpressCommunicator.logger.logp(Level.SEVERE, "SEDAPExpressCommunicator", "doTimesync()", "Could not send TIMESYNC message", e);
-			}
-
-			while (this.timesyncAnswer == null) {
-				try {
-					Thread.sleep(1);
-				} catch (InterruptedException e) {
-				}
-			}
-
-			// Setting system time if the rights of the user permits it
-			final Calendar calendar = Calendar.getInstance(TimeZone.getDefault());
-
-			// Windows
-			if (System.getProperty("os.name").startsWith("Windows")) {
-				try {
-
-					final Process p1 = new ProcessBuilder("cmd", "/C", "time",
-							calendar.get(Calendar.HOUR_OF_DAY) + ":" + calendar.get(Calendar.MINUTE) + ":" + calendar.get(Calendar.SECOND) + "." + (calendar.get(Calendar.MILLISECOND) / 10))
-							.redirectError(Redirect.DISCARD).redirectOutput(Redirect.DISCARD).start();
-					p1.waitFor();
-
-					final Process p2 = new ProcessBuilder("cmd", "/C", "date", calendar.get(Calendar.DAY_OF_MONTH) + "-" + (calendar.get(Calendar.MONTH) + 1) + "-" + calendar.get(Calendar.YEAR))
-							.redirectError(Redirect.DISCARD).redirectOutput(Redirect.DISCARD).start();
-					p2.waitFor();
-
-					if ((p1.exitValue() == 0) && (p2.exitValue() == 0)) {
-						SEDAPExpressCommunicator.logger.logp(Level.INFO, "SEDAPExpressCommunicator", "doTimesync()",
-								"New system time: " + new SimpleDateFormat("MMM dd yyy HH:mm:ss.SSS").format(System.currentTimeMillis()) + "\"");
-						SEDAPExpressCommunicator.logger.logp(Level.INFO, "SEDAPExpressCommunicator", "doTimesync()", "Time sync successfully!");
-					} else {
-
-						SEDAPExpressCommunicator.logger.logp(Level.WARNING, "SEDAPExpressCommunicator", "doTimesync()", "Could not set time! No standard Windows or no rights!?");
-						SEDAPExpressCommunicator.logger.logp(Level.WARNING, "SEDAPExpressCommunicator", "doTimesync()", "ExitCode \"cmd /C time\":" + p1.exitValue());
-						SEDAPExpressCommunicator.logger.logp(Level.WARNING, "SEDAPExpressCommunicator", "doTimesync()", "ExitCode \"cmd /C date\":" + p2.exitValue());
-
-					}
-
-				} catch (final Exception e1) {
-
-					SEDAPExpressCommunicator.logger.logp(Level.WARNING, "SEDAPExpressCommunicator", "doTimesync()", "Could not set time! No standard Windows or no rights!?", e1);
-
-				}
-
-			} else { // Unixodide e.g. Linux, BSD
-				try {
-
-					final Process p = new ProcessBuilder("/usr/bin/date", "-s", new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSZ").format(calendar.getTimeInMillis())).redirectError(Redirect.DISCARD)
-							.redirectOutput(Redirect.DISCARD).start();
-					p.waitFor();
-
-					if (p.exitValue() == 0) {
-						SEDAPExpressCommunicator.logger.logp(Level.INFO, "SEDAPExpressCommunicator", "doTimesync()",
-								"New system time: " + new SimpleDateFormat("MMM dd yyy HH:mm:ss.SSS").format(System.currentTimeMillis()) + "\"");
-						SEDAPExpressCommunicator.logger.logp(Level.INFO, "SEDAPExpressCommunicator", "doTimesync()", "Time sync successfully!");
-					} else {
-
-						SEDAPExpressCommunicator.logger.logp(Level.SEVERE, "SEDAPExpressCommunicator", "doTimesync()", "Could not set time! No standard Linux or no rights!?");
-						SEDAPExpressCommunicator.logger.logp(Level.WARNING, "SEDAPExpressCommunicator", "doTimesync()", "ExitCode \"/usr/bin/date -s\":" + p.exitValue());
-
-					}
-
-				} catch (final Exception e2) {
-
-					SEDAPExpressCommunicator.logger.logp(Level.SEVERE, "SEDAPExpressCommunicator", "doTimesync()", "Could not set time! No standard Linux or no rights!?", e2);
-
-				}
+				wire = Base64.getEncoder().encodeToString(EncryptionUtils.encrypt_AES_GCM(wire.getBytes(StandardCharsets.ISO_8859_1), encryptionKey));
+			} catch (GeneralSecurityException | IllegalArgumentException e) {
+				throw new IOException("Could not encrypt SEDAP-Express message", e);
 			}
 		}
+		return message.endsWith("\n") ? wire + "\n" : wire;
+	}
 
-	/**
-	 * Performs the process sedapexpress message operation.
-	 * @param message value for message
-	 */
-		@Override
-		public void processSEDAPExpressMessage(SEDAPExpressMessage message) {
-			this.timesyncAnswer = (TIMESYNC) message;
+	SEDAPExpressMessage decodeWireMessage(String message) {
+		if (message == null) {
+			return null;
 		}
-	};
+		byte[][] directionalKeys = this.directionalEncryptionKeys;
+		boolean encrypted = directionalKeys != null || useMessageEncryption;
+		boolean authenticated = useMessageAuthentication;
+		byte[] key = sharedSecretKey;
+		byte[] encryptionKey = directionalKeys == null ? key : directionalKeys[1];
+		if ((encrypted && !EncryptionUtils.checkKey(encryptionKey)) || (authenticated && !EncryptionUtils.checkKey(key))) {
+			return null;
+		}
+		try {
+			String wire = removeLineTerminator(message);
+			if (encrypted) {
+				byte[] cleartext = EncryptionUtils.decrypt_AES_GCM(Base64.getDecoder().decode(wire), encryptionKey);
+				wire = new String(cleartext, StandardCharsets.ISO_8859_1);
+			}
+			if (authenticated) {
+				if (usesConfirmationMac(wire)) {
+					if (!encrypted) {
+						return null;
+					}
+				} else {
+					String[] fields = wire.split(";", 8);
+					if (fields.length < 7 || fields[6].length() != 64 || !MessageDigest.isEqual(
+							HexFormat.of().parseHex(fields[6]), HexFormat.of().parseHex(MACUtils.computeWireHMAC(key, wire)))) {
+						return null;
+					}
+				}
+			}
+			return SEDAPExpressMessage.deserialize(wire);
+		} catch (GeneralSecurityException | IllegalArgumentException e) {
+			return null;
+		}
+	}
+
+	private static boolean usesConfirmationMac(String wire) {
+		String[] fields = wire.split(";", 11);
+		return fields.length >= 10 && "KEYEXCHANGE".equalsIgnoreCase(fields[0]) && "2".equals(fields[9]);
+	}
+
+	private static String removeLineTerminator(String message) {
+		if (message.endsWith("\r\n")) {
+			return message.substring(0, message.length() - 2);
+		}
+		return message.endsWith("\n") ? message.substring(0, message.length() - 1) : message;
+	}
+
+	public byte timesyncNumber = 0;
+	private Thread timeSyncThread;
 
 	/**
-	 * Do a time synchronization via TIMESYNC message. (Please notice, that this
-	 * requiries the right on the system to change the system time, which is
-	 * disabled by default on windows system)
+	 * Starts one asynchronous time synchronization. A concurrent request is ignored.
+	 * The local clock is updated only if a peer supplies a timestamp within the response timeout
+	 * and the operating system grants the required permission.
 	 */
-	public void doTimesync() {
+	public synchronized void doTimesync() {
+		if (timeSyncThread != null && timeSyncThread.isAlive()) {
+			return;
+		}
+		byte number = (byte) (timesyncNumber & 0x7F);
+		timesyncNumber = (byte) ((number + 1) & 0x7F);
+		timeSyncThread = new Thread(() -> synchronizeTime(number), "SEDAP-Express TIMESYNC");
+		timeSyncThread.setDaemon(true);
+		timeSyncThread.start();
+	}
 
-		new TimeSyncRunnable().start();
+	private void synchronizeTime(byte number) {
+		String sender = createSenderId();
+		CompletableFuture<Long> targetTime = new CompletableFuture<>();
+		long sentAt = System.nanoTime();
+		SEDAPExpressSubscriber subscriber = message -> {
+			TIMESYNC answer = (TIMESYNC) message;
+			if (answer.getTimestamp() != null && !sender.equals(answer.getSender())) {
+				long correction = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - sentAt) / 2;
+				try {
+					targetTime.complete(Math.addExact(answer.getTimestamp(), correction));
+				} catch (ArithmeticException e) {
+					logger.log(Level.FINE, "Invalid TIMESYNC timestamp", e);
+				}
+			}
+		};
+		subscribeMessages(subscriber, MessageType.TIMESYNC);
+		try {
+			if (!sendSEDAPExpressMessage(new TIMESYNC(number, System.currentTimeMillis(), sender, null, Acknowledgement.FALSE, null))) {
+				logger.warning("Could not send TIMESYNC request");
+				return;
+			}
+			if (!applySynchronizedTime(targetTime.get(2, TimeUnit.SECONDS))) {
+				logger.warning("The operating system did not apply the synchronized time");
+			}
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+		} catch (IOException | ExecutionException | TimeoutException e) {
+			logger.log(Level.WARNING, "Time synchronization failed", e);
+		} finally {
+			unsubscribeMessages(subscriber, MessageType.TIMESYNC);
+		}
+	}
+
+	boolean applySynchronizedTime(long timestamp) {
+		return TimeUtils.setLocalTime(timestamp);
 	}
 
 	/**

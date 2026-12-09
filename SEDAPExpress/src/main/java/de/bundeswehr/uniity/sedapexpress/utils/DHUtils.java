@@ -193,22 +193,22 @@ public final class DHUtils {
 
     /**
      * Combines the two independently generated DH salts using SHA-256.
-     * The order is significant and must be identical at both endpoints: client salt first,
-     * server salt second. Each input salt must contain exactly
+     * The order is significant and must be identical at both endpoints: initiator salt first,
+     * responder salt second. Each input salt must contain exactly
      * {@link EncryptionUtils#SALT_LENGTH_BYTES} bytes, as required by the SEDAP-Express profile.
      *
-     * @param saltClient fresh 32-byte salt sent by the client
-     * @param saltServer fresh 32-byte salt sent by the server
-     * @return SHA-256 digest of {@code saltClient || saltServer}, suitable as the HKDF salt
+     * @param saltInitiator fresh 32-byte salt sent by the client
+     * @param saltResponder fresh 32-byte salt sent by the server
+     * @return SHA-256 digest of {@code saltInitiator || saltResponder}, suitable as the HKDF salt
      * @throws IllegalArgumentException if either salt is {@code null} or not exactly 32 bytes
      * @throws NoSuchAlgorithmException if SHA-256 is unavailable from the runtime
      */
-    public static byte[] combineSalts(byte[] saltClient, byte[] saltServer) throws NoSuchAlgorithmException {
-        validateSalt(saltClient, "Client salt");
-        validateSalt(saltServer, "Server salt");
+    public static byte[] combineSalts(byte[] saltInitiator, byte[] saltResponder) throws NoSuchAlgorithmException {
+        validateSalt(saltInitiator, "Client salt");
+        validateSalt(saltResponder, "Server salt");
         return MessageDigest.getInstance("SHA-256")
-                .digest(ByteBuffer.allocate(saltClient.length + saltServer.length)
-                        .put(saltClient).put(saltServer).array());
+                .digest(ByteBuffer.allocate(saltInitiator.length + saltResponder.length)
+                        .put(saltInitiator).put(saltResponder).array());
     }
 
     /**
