@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://example.com/schemas/sedap-express-rest-api-v1.5.0.schema.json",
-  "title": "SEDAP-Express REST API v1.5.0",
+  "$id": "https://example.com/schemas/sedap-express-rest-api-v1.5.6.schema.json",
+  "title": "SEDAP-Express REST API v1.5.6",
   "description": "JSON Schema for the SEDAP-Express REST API request and response envelopes. The SEDAP-Express message itself is transported as its original semicolon-separated string.",
   "oneOf": [
     {
@@ -41,7 +41,7 @@
           "type": "string",
           "description": "Complete SEDAP-Express CSV message. If a MAC is present, calculate it over the complete serialized message with the MAC field empty, retaining the field position and delimiters. Do not include the received MAC value or a placeholder in the calculation.",
           "examples": [
-            "TEXT;AE;0191C643A8AF;374E;S;;3;This is a chat message!;E4F1"
+            "TEXT;6E;0191C643A8AF;374E;S;;;E4F1;04;NONE;This is a chat message!"
           ]
         }
       }

@@ -24,7 +24,7 @@ In this project you will find all the necessary documents such as the SEDAP Expr
 
 ### SEDAPExpress
 
-Here you can find everything you need to implement SEDAP-Express into your Application and to understand the protocol. In future, we will also provide SDKs in programming languages other than Java. However, these will then be available via separate repositories. Use the Markdown (md) file if you want to use AI coding agents, as they can understand it better and it requires less context.
+The Java SDK and the [SEDAP-Express ICD v1.5.6](Documentation/SEDAP-Express-ICD-for-AI-v1.5.6.md) describe the protocol and its integration points. The `dist` directory contains the SDK JAR, sources, API documentation and release metadata. JavaFX is required for the JavaFX controls and JNA is required for GGWave audio. Headless transports can run without those optional modules.
 
 ### SampleTCPClient
 For most cases, this sample client is the right way to get started with SEDAP Express development. TCP has some significant advantages over UDP, so if you are able to use it in your future use case, it is better to start with this one.

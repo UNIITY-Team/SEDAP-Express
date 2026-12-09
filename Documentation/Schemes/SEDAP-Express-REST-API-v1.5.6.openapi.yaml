@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: SEDAP-Express REST API
-  version: 1.5.0
+  version: 1.5.6
   description: |
     REST interface for exchanging SEDAP-Express messages.
 
@@ -54,10 +54,10 @@ paths:
                 $ref: '#/components/schemas/MessageCollection'
               example:
                 messages:
-                  - message: 'CONTACT;60;0191C643A8AF;66A3;S;TRUE;102;TRUE;53.32;8.11'
-                  - message: 'METEO;AC;0191C643A8AF;74BE;U;;15.4;15.5;;;10.2;72;20.3;;55;1005;25;;;2500;33'
-                  - message: 'TEXT;D6;0191C643A8AF;324E;S;;3;This is a chat message!;E4F1'
-                  - message: 'GRAPHIC;79;0191C643A8AF;910E;U;;8;1;FF8000;Area A;10000;53.43;9.45'
+                  - message: 'CONTACT;60;0191C643A8AF;66A3;S;TRUE;;102;TRUE;53.32;8.11;0'
+                  - message: 'METEO;6C;0191C643A8AF;74BE;U;;;15.4;15.5;;;;;10.2;72;1005;25;111;50;2500;33;RefPoint1'
+                  - message: 'TEXT;56;0191C643A8AF;324E;S;;;E4F1;04;NONE;This is a chat message!'
+                  - message: 'GRAPHIC;79;0191C643A8AF;910E;U;;;AreaA;;08;1;FF8000FF;;;;Area A;53.43;9.45;0;10000'
         '4XX':
           description: Client error.
         '5XX':
@@ -77,8 +77,8 @@ paths:
               $ref: '#/components/schemas/MessageCollection'
             example:
               messages:
-                - message: 'OWNUNIT;5E;0191C643A8AF;66A3;R;TRUE;;42.32;-123.11;10000;50.23;297;;;33.3;-0.15;sfapmf---------'
-                - message: 'TEXT;AE;0191C643A8AF;374E;S;;3;This is a chat message!;E4F1'
+                - message: 'OWNUNIT;5E;0191C643A8AF;66A3;R;TRUE;;42.32;-123.11;10000;50.23;297;;33.3;-0.15;Aircraft;SFAPMF---------'
+                - message: 'TEXT;6E;0191C643A8AF;374E;S;;;E4F1;04;NONE;This is a chat message!'
       responses:
         '200':
           description: Request processed.
@@ -148,7 +148,7 @@ components:
             retaining the field position and delimiters; do not calculate
             using the received MAC value or a placeholder such as `0000`.
           examples:
-            - 'TEXT;AE;0191C643A8AF;374E;S;;3;This is a chat message!;E4F1'
+            - 'TEXT;6E;0191C643A8AF;374E;S;;;E4F1;04;NONE;This is a chat message!'
     SuccessResponse:
       type: object
       required:
