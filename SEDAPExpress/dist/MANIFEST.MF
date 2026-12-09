@@ -4,10 +4,10 @@ Built-By: Volker Voss (volker.v@gmx.net)
 Build-Jdk: 27.0.1.1+4-22
 Sealed: true
 Specification-Title: SEDAP-Express Framework
-Specification-Version: 1.5.6
+Specification-Version: 1.5.7
 Specification-Vendor: Federal Armed Forces of Germany
 Implementation-Title: SEDAP-Express Framework
-Implementation-Version: 1.5.6
+Implementation-Version: 1.5.7
 Implementation-Vendor: Federal Armed Forces of Germany
 Main-Class: de.bundeswehr.uniity.sedapexpress.ReleaseInfo
 Class-Path: . 

@@ -43,7 +43,7 @@ public class ReleaseInfo {
 
 				***************************************************
 				***************************************************
-				**   SEDAP-Express v1.5.6 (December 8, 2026)     **
+				**   SEDAP-Express v1.5.7 (December 9, 2026)     **
 				**    Licensed under the BSD-2-clause License    **
 				** (C)2024-2026, Federal Armed Forces of Germany **
 				***************************************************
