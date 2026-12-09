@@ -16,9 +16,9 @@
 			<attribute name="module" value="true"/>
 		</attributes>
 	</classpathentry>
-	<classpathentry kind="lib" path="/SEDAPExpress/dist/sedapexpress-1.5.6.jar" sourcepath="/SEDAPExpress/dist/sedapexpress-1.5.6-sources.jar">
+	<classpathentry kind="lib" path="/SEDAPExpress/dist/sedapexpress-1.5.7.jar" sourcepath="/SEDAPExpress/dist/sedapexpress-1.5.7-sources.jar">
 		<attributes>
-			<attribute name="javadoc_location" value="jar:platform:/resource/SEDAPExpress/dist/sedapexpress-1.5.6-javadoc.jar!/"/>
+			<attribute name="javadoc_location" value="jar:platform:/resource/SEDAPExpress/dist/sedapexpress-1.5.7-javadoc.jar!/"/>
 			<attribute name="module" value="true"/>
 		</attributes>
 	</classpathentry>
