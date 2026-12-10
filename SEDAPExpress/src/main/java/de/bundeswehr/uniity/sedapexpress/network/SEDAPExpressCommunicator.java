@@ -273,6 +273,29 @@ public abstract class SEDAPExpressCommunicator {
 	}
 
 	/**
+	 * Returns a copy of the installed AES-GCM key for local transmission.
+	 * The communicator applies this key automatically when sending SEDAP-Express messages.
+	 * Callers using a copy directly must preserve nonce uniqueness across all traffic encrypted with this key.
+	 *
+	 * @return the 16- or 32-byte local transmit key, or {@code null} if directional keys are not installed
+	 */
+	public byte[] getTransmitEncryptionKey() {
+		byte[][] keys = this.directionalEncryptionKeys;
+		return keys == null ? null : keys[0].clone();
+	}
+
+	/**
+	 * Returns a copy of the installed AES-GCM key for local reception.
+	 * The communicator applies this key automatically when receiving SEDAP-Express messages.
+	 *
+	 * @return the 16- or 32-byte local receive key, or {@code null} if directional keys are not installed
+	 */
+	public byte[] getReceiveEncryptionKey() {
+		byte[][] keys = this.directionalEncryptionKeys;
+		return keys == null ? null : keys[1].clone();
+	}
+
+	/**
 	 * Gives the current shared secret key back, which will be used if encryption or
 	 * authentication has been enabled
 	 * 

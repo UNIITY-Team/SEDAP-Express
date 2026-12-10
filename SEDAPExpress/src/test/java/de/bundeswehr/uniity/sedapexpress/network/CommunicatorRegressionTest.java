@@ -1,5 +1,6 @@
 package de.bundeswehr.uniity.sedapexpress.network;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -60,8 +61,19 @@ class CommunicatorRegressionTest {
         Arrays.fill(inbound, (byte) 42);
         TestCommunicator initiator = new TestCommunicator();
         TestCommunicator responder = new TestCommunicator();
+        assertNull(initiator.getTransmitEncryptionKey());
+        assertNull(initiator.getReceiveEncryptionKey());
         initiator.setDirectionalEncryptionKeys(outbound, inbound);
         responder.setDirectionalEncryptionKeys(inbound, outbound);
+
+        assertArrayEquals(outbound, initiator.getTransmitEncryptionKey());
+        assertArrayEquals(inbound, initiator.getReceiveEncryptionKey());
+        assertArrayEquals(initiator.getTransmitEncryptionKey(), responder.getReceiveEncryptionKey());
+        assertArrayEquals(initiator.getReceiveEncryptionKey(), responder.getTransmitEncryptionKey());
+        initiator.getTransmitEncryptionKey()[0] = 99;
+        initiator.getReceiveEncryptionKey()[0] = 99;
+        assertArrayEquals(outbound, initiator.getTransmitEncryptionKey());
+        assertArrayEquals(inbound, initiator.getReceiveEncryptionKey());
 
         String request = initiator.protectWireMessage("HEARTBEAT");
         String response = responder.protectWireMessage("HEARTBEAT");
@@ -69,6 +81,10 @@ class CommunicatorRegressionTest {
         assertNotNull(initiator.decodeWireMessage(response));
         assertNull(initiator.decodeWireMessage(request));
         assertNull(responder.decodeWireMessage("HEARTBEAT"));
+
+        initiator.setDirectionalEncryptionKeys(null, null);
+        assertNull(initiator.getTransmitEncryptionKey());
+        assertNull(initiator.getReceiveEncryptionKey());
     }
 
     @Test
