@@ -144,7 +144,13 @@ public class SampleTCPClient implements SEDAPExpressSubscriber {
 
     }
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
+        boolean usePsk = args.length > 0 && "--ml-kem-psk".equals(args[0]);
+        if (usePsk || (args.length > 0 && "--ml-kem".equals(args[0]))) {
+            int port = args.length > 1 ? Integer.parseInt(args[1]) : 50000;
+            MLKEMTcpSample.run(port, usePsk);
+            return;
+        }
 	new SampleTCPClient();
 
     }
