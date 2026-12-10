@@ -57,3 +57,22 @@ This is another example client that can be used as a basic structure for your ne
 
 
 ***Volker Voß***
+
+### Secure TCP samples
+
+Both sample projects include their own exchange code and use the standard
+`sedapexpress-1.5.7.jar`.
+
+Start `SampleTCPServer` first and `SampleTCPClient` second, passing
+`--ml-kem [port]` to both. The default port is 50000. The example uses
+loopback TCP. This mode requires no key or certificate configuration.
+To exercise PSK authentication, use `--ml-kem-psk [port]` on both sides.
+The samples share a hard-coded public demonstration key for loopback tests.
+
+The client starts a fresh ML-KEM-768 exchange on each connection.
+After mutual key confirmation, the client sends a TEXT message encrypted
+with its AES-256-GCM transmit key. The server decrypts it and sends an
+encrypted TEXT reply using its own transmit key. HKDF derives both traffic
+keys from the KEM shared secret. The optional pre-shared key authenticates
+phases 0 and 1. In both modes phase 2 confirms the negotiated key material.
+Run either sample without arguments to use the original TCP example.
